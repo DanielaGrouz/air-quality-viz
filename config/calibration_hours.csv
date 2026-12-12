@@ -1,0 +1,3 @@
+station_id,pollutants,hours_end,evidence
+beer-sheva,O3,24;1,"status code 85 at these hours every day in 2026 (site table view, checked 2026-11-21)"
+beer-sheva,NO;NO2;NOX,3;4,"status code 85 at these hours every day in 2026 (site table view, checked 2026-11-21)"
