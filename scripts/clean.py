@@ -24,6 +24,16 @@ CONFIG = ROOT / "config"
 # The site shows all times in Israel standard time (UTC+2) all year, no DST.
 TZ_NOTE = "UTC+2 all year (site uses winter time year-round)"
 TIME_RE = re.compile(r"^(\d{2}):(\d{2}) (\d{2})/(\d{2})/(\d{4})$")
+
+# Text the site writes instead of a value. Mapped to our flag names.
+STATUS_TOKENS = {
+    "NoData": "missing",          # no measurement
+    "InVld": "invalid",           # measurement marked invalid by the site
+    "<Samp": "low_samples",       # too few valid sub-hourly samples for an hourly mean
+    "Calib": "calibration",       # instrument in calibration (reported by the site)
+    "Down": "down",               # instrument or station down
+    "רוגע רוח": "calm",           # wind calm (wind speed/direction only)
+}
 MIN_HOURS_FOR_DAILY = 18  # 75% of 24 hours, same rule the site uses for validity
 
 
@@ -53,7 +63,9 @@ def read_export(path: Path, name_to_id: dict[str, str]) -> pd.DataFrame:
     frames = []
     for col in sheet.columns[1:]:
         name = str(stations[col]).strip()
-        values = pd.to_numeric(body[col].replace("NoData", pd.NA), errors="coerce")
+        raw = body[col]
+        values = pd.to_numeric(raw, errors="coerce")
+        token = raw.where(values.isna()).map(lambda v: STATUS_TOKENS.get(str(v).strip(), "missing") if pd.notna(v) else "missing")
         frames.append(pd.DataFrame({
             "station_id": name_to_id.get(name, name),
             "station_name": name,
@@ -61,6 +73,7 @@ def read_export(path: Path, name_to_id: dict[str, str]) -> pd.DataFrame:
             "unit": str(units[col]).strip(),
             "time_end": body["time_end"].values,
             "value": values.values,
+            "site_status": token.where(values.isna()).values,
             "source_file": path.name,
         }))
     return pd.concat(frames, ignore_index=True)
@@ -82,10 +95,13 @@ def add_flags(df: pd.DataFrame) -> pd.DataFrame:
     cal["is_cal"] = True
     df = df.merge(cal, on=["station_id", "pollutant", "hour_end"], how="left")
     df["flag"] = "ok"
+    # Daily calibration hours: the export keeps their values, so we flag them by hour
+    # (hours read from the status codes in the site's table view, see config).
     df.loc[df["is_cal"].eq(True), "flag"] = "calibration"
     neg = df["value"] < 0
     df.loc[neg & df["pollutant"].str.startswith("PM"), "flag"] = "negative"
-    df.loc[df["value"].isna(), "flag"] = "missing"
+    no_value = df["value"].isna()
+    df.loc[no_value, "flag"] = df.loc[no_value, "site_status"].fillna("missing")
     return df.drop(columns=["is_cal"])
 
 
@@ -97,25 +113,31 @@ def longest_gap(missing: pd.Series) -> int:
     return best
 
 
+def fmt(x) -> str:
+    return "" if pd.isna(x) else f"{x:.1f}"
+
+
 def quality_report(df: pd.DataFrame) -> str:
     lines = [
         "# Data quality report",
         "",
         f"Times: hour-ending labels, {TZ_NOTE}.",
-        "Flags: `missing` (NoData), `calibration` (fixed daily hours, see config/calibration_hours.csv),",
-        "`negative` (PM below 0). Trailing NoData after the last observation is dropped.",
+        "Flags: `ok`; `missing` (NoData); `invalid`, `low_samples`, `calibration`, `down`, `calm` (status text in the export);",
+        "`calibration` also covers the fixed daily calibration hours in config/calibration_hours.csv; `negative` (PM below 0).",
+        "Trailing hours after the last observation are dropped. Only `ok` values enter daily means.",
         "",
-        "| station | pollutant | hours | first | last | missing % | longest gap (h) | calibration h | negative | median | p95 | max |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| station | pollutant | hours | first | last | ok % | missing % | invalid/low/down % | calibration h | longest gap (h) | median | p95 | max |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for (st, pol), g in df.groupby(["station_id", "pollutant"], sort=True):
         g = g.sort_values("time_end")
         ok = g.loc[g.flag == "ok", "value"]
         lines.append(
             f"| {st} | {pol} | {len(g)} | {g.time_end.min():%Y-%m-%d} | {g.time_end.max():%Y-%m-%d} "
-            f"| {100 * g.flag.eq('missing').mean():.1f} | {longest_gap(g.flag.eq('missing'))} "
-            f"| {g.flag.eq('calibration').sum()} | {g.flag.eq('negative').sum()} "
-            f"| {ok.median():.1f} | {ok.quantile(0.95):.1f} | {ok.max():.1f} |"
+            f"| {100 * g.flag.eq('ok').mean():.1f} | {100 * g.flag.eq('missing').mean():.1f} "
+            f"| {100 * g.flag.isin(['invalid', 'low_samples', 'down']).mean():.1f} "
+            f"| {g.flag.eq('calibration').sum()} | {longest_gap(g.flag.ne('ok') & g.flag.ne('calibration'))} "
+            f"| {fmt(ok.median())} | {fmt(ok.quantile(0.95))} | {fmt(ok.max())} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -130,12 +152,20 @@ def main() -> None:
         raise SystemExit(f"No .xlsx files in {RAW}")
     df = pd.concat([read_export(f, name_to_id) for f in files], ignore_index=True)
 
-    # Same station/pollutant/hour can appear in two overlapping exports: keep one.
-    df = df.sort_values("source_file").drop_duplicates(
-        ["station_id", "pollutant", "time_end"], keep="last")
+    # Exports overlap by a few days (each yearly file starts a little earlier so the
+    # site gives it a unique file name). Keep one row per station/pollutant/hour,
+    # preferring a row with a value.
+    df = (df.assign(_has=df.value.notna())
+            .sort_values(["_has", "source_file"])
+            .drop_duplicates(["station_id", "pollutant", "time_end"], keep="last")
+            .drop(columns="_has"))
+    unknown = sorted(set(df.station_id) - set(name_to_id.values()))
+    if unknown:
+        print("WARNING: stations missing from config/stations.csv:", unknown)
 
     # Drop the empty tail after each series' last real value (future hours in the current year).
-    last = df[df.value.notna()].groupby(["station_id", "pollutant"]).time_end.max().rename("last_obs")
+    observed = df.value.notna() | (df.site_status.notna() & df.site_status.ne("missing"))
+    last = df[observed].groupby(["station_id", "pollutant"]).time_end.max().rename("last_obs")
     df = df.join(last, on=["station_id", "pollutant"])
     df = df[df.time_end <= df.last_obs].drop(columns="last_obs")
 
@@ -144,7 +174,7 @@ def main() -> None:
     df["date"] = df["time_start"].dt.date
 
     cols = ["station_id", "pollutant", "unit", "time_start", "time_end", "date", "hour_end",
-            "value", "flag", "source_file"]
+            "value", "flag"]
     df[cols].to_csv(OUT / "hourly.csv", index=False, date_format="%Y-%m-%d %H:%M")
 
     ok = df[df.flag == "ok"]

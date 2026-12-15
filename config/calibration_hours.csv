@@ -1,3 +1,9 @@
 station_id,pollutants,hours_end,evidence
-beer-sheva,O3,24;1,"status code 85 at these hours every day in 2026 (site table view, checked 2026-11-21)"
-beer-sheva,NO;NO2;NOX,3;4,"status code 85 at these hours every day in 2026 (site table view, checked 2026-11-21)"
+beer-sheva,O3,24;1,"status 85 at these hours almost every day in 2025 and 2026 (site table view, checked 2026-11-21 and 2026-12-15)"
+beer-sheva,NO;NO2;NOX,3;4,"status 85 at these hours almost every day in 2025 and 2026 (site table view)"
+arad,O3,24;1,"status 85 at these hours almost every day in 2025 (site table view, checked 2026-12-15)"
+arad,NO;NO2;NOX,3;4,"status 85 at these hours almost every day in 2025 (site table view, checked 2026-12-15)"
+ketura,O3,1;2,"status 85 at these hours almost every day in 2025 (site table view, checked 2026-12-15)"
+ketura,NO;NO2;NOX,24;1,"status 85 at these hours almost every day in 2025 (site table view, checked 2026-12-15)"
+neot-hovav,NO;NO2;NOX,3,"status 85 at this hour almost every day in 2025 (site table view, checked 2026-12-15)"
+neot-hovav,SO2,5,"status 85 at this hour almost every day in 2025 (site table view, checked 2026-12-15)"

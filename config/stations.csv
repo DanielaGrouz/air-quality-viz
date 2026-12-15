@@ -1,2 +1,6 @@
 station_id,name_he,type,notes
-beer-sheva,"באר שבע, שכונה ו",urban,first station checked (Nov 2026)
+beer-sheva,"באר שבע, שכונה ו",urban,"city station, Ministry of Environmental Protection"
+arad,"ערד, נגב מזרחי",town,"desert town east of Be'er Sheva"
+kuseife,"כסייפה, כסייפה",town,"Bedouin town, PM only (plus wind)"
+ketura,"קטורה, קטורה",background,"remote Arava kibbutz, far from traffic and industry"
+neot-hovav,"מועצה תעשייתית נאות חובב, נאות חובב מרכזית",industrial,"industrial park south of Be'er Sheva; NO2/SO2/benzene, no valid PM in 2025"
