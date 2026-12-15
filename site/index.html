@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air quality time patterns in southern Israel</title>
+<meta name="claude:search" content="Interactive dashboard of hourly air-pollution measurements from five monitoring stations in southern Israel, 2025–2026. Pick a pollutant and stations, brush a period on the timeline, and explore a calendar heatmap, an hour-by-day heatmap, day-type clusters, station profiles and the link to temperature. Coordinated views in the style of a visual analytics tool.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Air quality time patterns in southern Israel</h1>
+    <p class="sub">Hourly measurements from 5 stations, Jan 2025 – Dec 2026 ·
+      Source: <a href="https://air.sviva.gov.il" target="_blank" rel="noopener">Ministry of Environmental Protection</a> ·
+      Times in UTC+2 all year</p>
+  </div>
+  <div class="controls">
+    <label>Pollutant <select id="pol"></select></label>
+    <label>Active station <select id="station"></select></label>
+    <fieldset id="compare"><legend>Compare stations</legend></fieldset>
+    <label class="check"><input type="checkbox" id="showCal"> Show calibration hours</label>
+    <button id="reset" type="button">Reset view</button>
+    <button id="copy" type="button" title="Copy a link that reopens exactly this view">Copy link to this view</button>
+  </div>
+  <details class="help">
+    <summary>How to use</summary>
+    <ol>
+      <li><b>Timeline:</b> drag across the timeline to choose a period. Every view below shows only that period. Double-click the timeline to clear the selection.</li>
+      <li><b>Calendar:</b> each square is one day of the active station. Switch between <i>concentration</i> and <i>day type</i>. Click a day to select it in all views.</li>
+      <li><b>Hour × day:</b> one column per day, one row per hour. Hover for exact values. Empty = no valid value; hatched blue = daily calibration hour.</li>
+      <li><b>Day types:</b> days with similar daily profiles are grouped (k-means). Click a type to highlight its days in the calendar. Change the number of types with <i>k</i>.</li>
+      <li>The link button copies the current view, so a finding can be reopened exactly.</li>
+    </ol>
+  </details>
+</header>
+
+<main>
+  <section class="panel wide" id="p-timeline">
+    <div class="phead"><h2>1 · Daily mean over time</h2><span class="note" id="tl-note"></span></div>
+    <svg id="timeline"></svg>
+  </section>
+
+  <section class="panel wide" id="p-calendar">
+    <div class="phead"><h2>2 · Calendar <span class="station-name"></span></h2>
+      <div class="seg" id="calmode">
+        <button data-mode="conc" class="on">Concentration</button><button data-mode="types">Day type</button>
+      </div>
+      <span class="note" id="cal-note"></span>
+    </div>
+    <svg id="calendar"></svg>
+  </section>
+
+  <section class="panel" id="p-heat">
+    <div class="phead"><h2>3 · Hour × day <span class="station-name"></span></h2><span class="note" id="heat-note"></span></div>
+    <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
+  </section>
+
+  <section class="panel" id="p-types">
+    <div class="phead"><h2>4 · Day types <span class="station-name"></span></h2>
+      <label>k <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+      <span class="note" id="types-note"></span>
+    </div>
+    <div id="types"></div>
+  </section>
+
+  <section class="panel" id="p-profiles">
+    <div class="phead"><h2>5 · Daily profile by station</h2><span class="note">median and middle 50% of hours in the selected period</span></div>
+    <div id="profiles"></div>
+  </section>
+
+  <section class="panel" id="p-weather">
+    <div class="phead"><h2>6 · Relation to temperature</h2><span class="note" id="wx-note"></span></div>
+    <svg id="weather"></svg>
+  </section>
+</main>
+
+<footer>
+  <p>Course project, Visualization (237.1.4962), Ben-Gurion University. Data: national air-monitoring network, Israel Ministry of
+  Environmental Protection, values not fully validated. Daily means need 18 valid hours. Calibration hours are excluded unless shown.</p>
+</footer>
+
+<div id="tooltip" role="tooltip"></div>
+<script src="lib/d3.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

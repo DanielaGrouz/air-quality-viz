@@ -1,0 +1,439 @@
+/* Air-quality time patterns — interactive views.
+   All times are the site's labels (UTC+2 all year). They are handled as UTC in the code so that
+   no browser time-zone or DST shift is applied. */
+"use strict";
+
+const STATION_COLORS = { "beer-sheva": "#1f77b4", arad: "#ff7f0e", kuseife: "#2ca02c", ketura: "#9467bd", "neot-hovav": "#8c564b" };
+const STATION_LABEL = { "beer-sheva": "Be'er Sheva", arad: "Arad", kuseife: "Kuseife", ketura: "Ketura", "neot-hovav": "Neot Hovav" };
+const TYPE_COLORS = ["#bdbdbd", "#6baed6", "#fd8d3c", "#a63603", "#756bb1", "#31a354"];
+const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_samples: "too few samples", invalid: "invalid",
+  down: "instrument down", missing: "no data", negative: "negative value (removed)", calm: "calm wind" };
+const DAY = 864e5, HOUR = 36e5;
+const fmtDate = d3.utcFormat("%a %d %b %Y");
+const fmtISO = d3.utcFormat("%Y-%m-%d");
+const parseISO = d3.utcParse("%Y-%m-%d");
+
+const S = {               // application state (mirrored in the URL hash)
+  pol: "NO2", station: "beer-sheva", compare: ["beer-sheva", "arad", "ketura"], range: null,
+  k: 4, mode: "conc", day: null, type: null, showCal: false,
+};
+let META, DAILY;          // loaded once
+const cache = new Map();  // fetched json by url
+
+// ---------------------------------------------------------------- data helpers
+async function getJSON(url) {
+  if (!cache.has(url)) cache.set(url, fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null));
+  return cache.get(url);
+}
+const stationMeta = id => META.stations.find(s => s.id === id);
+const hasPol = (id, p) => stationMeta(id).pollutants.includes(p);
+const unit = p => META.units[p] || "";
+const hourlyURL = (st, p) => `data/hourly/${st}_${p}.json`;
+const clusterURL = (st, p) => `data/clusters/${st}_${p}.json`;
+const T0 = () => Date.parse(META.start + "T00:00:00Z");
+const fullRange = () => [parseISO(META.start), new Date(parseISO(META.end).getTime() + DAY)];
+const curRange = () => S.range || fullRange();
+
+/** Hourly series -> array of {t, v, f} restricted to [a, b). */
+function sliceHourly(h, a, b) {
+  const t0 = Date.parse(h.start.replace(" ", "T") + "Z");
+  const i0 = Math.max(0, Math.floor((a - t0) / HOUR)), i1 = Math.min(h.v.length, Math.ceil((b - t0) / HOUR));
+  const out = [];
+  for (let i = i0; i < i1; i++) out.push({ t: t0 + i * HOUR, v: h.v[i], f: META.flags[h.f[i]] });
+  return out;
+}
+const usable = (r) => r.v != null && (r.f === "ok" || (S.showCal && r.f === "calibration"));
+
+function colorScale(values) {
+  const hi = d3.quantile(values.filter(v => v != null).sort(d3.ascending), 0.98) || 1;
+  return d3.scaleSequential(d3.interpolateYlOrRd).domain([0, hi]).clamp(true);
+}
+
+// ---------------------------------------------------------------- tooltip
+const tip = d3.select("#tooltip");
+function showTip(ev, html) {
+  tip.html(html).style("display", "block");
+  const w = tip.node().offsetWidth;
+  tip.style("left", Math.min(ev.clientX + 14, innerWidth - w - 8) + "px").style("top", ev.clientY + 14 + "px");
+}
+const hideTip = () => tip.style("display", "none");
+
+// ---------------------------------------------------------------- URL state
+function writeHash() {
+  const p = new URLSearchParams({ pol: S.pol, st: S.station, cmp: S.compare.join(","), k: S.k, mode: S.mode });
+  if (S.range) { p.set("from", fmtISO(S.range[0])); p.set("to", fmtISO(new Date(S.range[1] - DAY))); }
+  if (S.day) p.set("day", S.day);
+  if (S.type != null) p.set("type", S.type);
+  if (S.showCal) p.set("cal", "1");
+  history.replaceState(null, "", "#" + p.toString());
+}
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("pol")) S.pol = p.get("pol");
+  if (p.get("st")) S.station = p.get("st");
+  if (p.get("cmp")) S.compare = p.get("cmp").split(",").filter(Boolean);
+  if (p.get("k")) S.k = +p.get("k");
+  if (p.get("mode")) S.mode = p.get("mode");
+  if (p.get("from") && p.get("to")) S.range = [parseISO(p.get("from")), new Date(parseISO(p.get("to")).getTime() + DAY)];
+  S.day = p.get("day"); S.type = p.has("type") ? +p.get("type") : null; S.showCal = p.get("cal") === "1";
+}
+
+// ---------------------------------------------------------------- controls
+function buildControls() {
+  const pols = [...new Set(META.stations.flatMap(s => s.pollutants))].filter(p => !["Temp", "RH", "NOX"].includes(p));
+  d3.select("#pol").selectAll("option").data(pols).join("option").attr("value", d => d).text(d => d);
+  d3.select("#station").selectAll("option").data(META.stations).join("option").attr("value", d => d.id)
+    .text(d => `${STATION_LABEL[d.id]} (${d.type})`);
+  const lab = d3.select("#compare").selectAll("label").data(META.stations).join("label").attr("class", "check");
+  lab.append("input").attr("type", "checkbox").attr("value", d => d.id);
+  lab.append("span").attr("class", "swatch").style("background", d => STATION_COLORS[d.id]);
+  lab.append("span").text(d => STATION_LABEL[d.id]);
+
+  d3.select("#pol").on("change", e => { S.pol = e.target.value; S.type = null; ensureValid(); update(); });
+  d3.select("#station").on("change", e => { S.station = e.target.value; S.type = null; if (!S.compare.includes(S.station)) S.compare.push(S.station); ensureValid(); update(); });
+  d3.select("#compare").selectAll("input").on("change", () => {
+    S.compare = d3.select("#compare").selectAll("input").filter(function () { return this.checked; }).data().map(d => d.id); update();
+  });
+  d3.select("#showCal").on("change", e => { S.showCal = e.target.checked; update(); });
+  d3.select("#k").on("change", e => { S.k = +e.target.value; S.type = null; update(); });
+  d3.selectAll("#calmode button").on("click", function () { S.mode = this.dataset.mode; update(); });
+  d3.select("#reset").on("click", () => { S.range = null; S.day = null; S.type = null; update(); });
+  d3.select("#copy").on("click", async () => {
+    writeHash();
+    try { await navigator.clipboard.writeText(location.href); d3.select("#copy").text("Link copied ✓"); }
+    catch { prompt("Copy this link:", location.href); }
+    setTimeout(() => d3.select("#copy").text("Copy link to this view"), 1800);
+  });
+}
+function ensureValid() {
+  if (!stationMeta(S.station)) S.station = "beer-sheva";
+  if (!hasPol(S.station, S.pol)) {
+    const alt = META.stations.find(s => s.pollutants.includes(S.pol));
+    if (alt) S.station = alt.id; else S.pol = stationMeta(S.station).pollutants[0];
+  }
+  S.compare = S.compare.filter(id => stationMeta(id));
+}
+function syncControls() {
+  d3.select("#pol").property("value", S.pol);
+  d3.select("#station").property("value", S.station);
+  d3.select("#station").selectAll("option").property("disabled", d => !d.pollutants.includes(S.pol));
+  d3.select("#compare").selectAll("input").property("checked", d => S.compare.includes(d.id))
+    .property("disabled", d => !d.pollutants.includes(S.pol));
+  d3.select("#compare").selectAll("label").style("opacity", d => (d.pollutants.includes(S.pol) ? 1 : 0.4))
+    .attr("title", d => (d.pollutants.includes(S.pol) ? "" : `${S.pol} is not measured here`));
+  d3.select("#showCal").property("checked", S.showCal);
+  d3.select("#k").property("value", S.k);
+  d3.selectAll("#calmode button").classed("on", function () { return this.dataset.mode === S.mode; });
+  d3.selectAll(".station-name").text(`· ${STATION_LABEL[S.station]} · ${S.pol}`);
+}
+
+// ---------------------------------------------------------------- 1. timeline + brush + availability
+let brush, brushG, xTime;
+async function drawTimeline() {
+  const svg = d3.select("#timeline");
+  const W = svg.node().clientWidth, stations = S.compare.filter(id => hasPol(id, S.pol));
+  const M = { l: 74, r: 12, t: 16, b: 22 }, plotH = 150, stripH = 9, H = M.t + plotH + 34 + stations.length * (stripH + 2) + M.b;
+  svg.attr("height", H).selectAll("*").remove();
+  const isPM = S.pol.startsWith("PM");
+  xTime = d3.scaleUtc().domain(fullRange()).range([M.l, W - M.r]);
+  const rows = DAILY.filter(d => d.pollutant === S.pol && stations.includes(d.station_id) && d.mean != null);
+  const ymax = d3.max(rows, d => d.mean) || 1;
+  const y = isPM ? d3.scaleLog().domain([Math.max(1, d3.min(rows, d => d.mean) || 1), ymax]).range([M.t + plotH, M.t]).nice()
+                 : d3.scaleLinear().domain([0, ymax]).range([M.t + plotH, M.t]).nice();
+  d3.select("#tl-note").text(`${stations.length} station(s) · ${unit(S.pol)}${isPM ? " · log scale (dust events reach 10× normal)" : ""} · drag to select a period`);
+
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${M.t + plotH})`).call(d3.axisBottom(xTime).ticks(W / 90));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5, isPM ? "~s" : null));
+  svg.append("text").attr("x", M.l - 6).attr("y", M.t - 6).attr("text-anchor", "end").attr("fill", "#6b6b70").text(unit(S.pol));
+  const thr = META.thresholds[S.pol];
+  if (thr) {
+    svg.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(thr)).attr("y2", y(thr)).attr("stroke", "#000").attr("stroke-dasharray", "4 3").attr("stroke-width", .8);
+    svg.append("text").attr("x", W - M.r).attr("y", y(thr) - 4).attr("text-anchor", "end").attr("fill", "#6b6b70").text(`daily value ${thr} (to confirm)`);
+  }
+  const byStation = d3.group(DAILY.filter(d => d.pollutant === S.pol && stations.includes(d.station_id)), d => d.station_id);
+  const line = d3.line().defined(d => d.mean != null && d.mean > (isPM ? 0 : -1)).x(d => xTime(d.date)).y(d => y(d.mean));
+  for (const id of stations) {
+    const data = fillDays(byStation.get(id) || []);
+    svg.append("path").datum(data).attr("fill", "none").attr("stroke", STATION_COLORS[id])
+      .attr("stroke-width", id === S.station ? 1.6 : 1).attr("opacity", id === S.station ? 1 : .75).attr("d", line);
+  }
+  if (S.day) {
+    const xd = xTime(parseISO(S.day));
+    svg.append("line").attr("x1", xd).attr("x2", xd).attr("y1", M.t).attr("y2", M.t + plotH).attr("stroke", "#000");
+  }
+  // availability strips
+  const y0 = M.t + plotH + 34;
+  svg.append("text").attr("x", M.l).attr("y", y0 - 4).attr("fill", "#6b6b70").attr("font-size", 10).text("data availability (worst hour of each day: orange few samples, red invalid / down, white no data)");
+  const avColor = { ok: "#d9d9d9", low_samples: "#fdd0a2", invalid: "#fb6a4a", down: "#a50f15", missing: "#fff", negative: "#d9d9d9", calm: "#d9d9d9", calibration: "#d9d9d9" };
+  const order = ["ok", "low_samples", "invalid", "down", "missing"];
+  for (const [i, id] of stations.entries()) {
+    const h = await getJSON(hourlyURL(id, S.pol)); if (!h) continue;
+    const yy = y0 + i * (stripH + 2), days = Math.floor(h.v.length / 24), t0 = T0();
+    const g = svg.append("g");
+    g.append("rect").attr("x", M.l).attr("y", yy).attr("width", W - M.l - M.r).attr("height", stripH).attr("fill", "none").attr("stroke", "#eee");
+    for (let dI = 0; dI < days; dI++) {
+      let worst = 0;
+      for (let k = 0; k < 24; k++) {
+        let f = META.flags[h.f[dI * 24 + k]]; if (f === "calibration" || f === "negative" || f === "calm") f = "ok";
+        worst = Math.max(worst, order.indexOf(f));
+      }
+      if (worst === 0) continue;
+      const x = xTime(t0 + dI * DAY);
+      g.append("rect").attr("x", x).attr("y", yy).attr("width", Math.max(1, xTime(t0 + (dI + 1) * DAY) - x)).attr("height", stripH)
+        .attr("fill", avColor[order[worst]]).attr("stroke", order[worst] === "missing" ? "#bbb" : "none").attr("stroke-width", .4)
+        .on("mousemove", ev => showTip(ev, `<b>${STATION_LABEL[id]}</b> · ${fmtDate(new Date(t0 + dI * DAY))}<br>worst hour: ${FLAG_LABEL[order[worst]]}`))
+        .on("mouseleave", hideTip);
+    }
+    svg.append("text").attr("x", M.l - 6).attr("y", yy + stripH - 1).attr("text-anchor", "end").attr("fill", STATION_COLORS[id]).text(STATION_LABEL[id]);
+  }
+  // brush over the plot
+  brush = d3.brushX().extent([[M.l, M.t], [W - M.r, M.t + plotH]]).on("end", ev => {
+    if (!ev.sourceEvent) return;
+    if (!ev.selection) { S.range = null; update(); return; }
+    const [a, b] = ev.selection.map(xTime.invert);
+    S.range = [d3.utcDay.floor(a), d3.utcDay.ceil(b)];
+    update();
+  });
+  brushG = svg.append("g").attr("class", "brush").call(brush);
+  if (S.range) brushG.call(brush.move, S.range.map(xTime));
+  svg.on("dblclick", () => { S.range = null; update(); });
+}
+function fillDays(rows) {
+  const m = new Map(rows.map(r => [+r.date, r]));
+  return d3.utcDays(...fullRange()).map(d => m.get(+d) || { date: d, mean: null });
+}
+
+// ---------------------------------------------------------------- 2. calendar
+async function drawCalendar() {
+  const svg = d3.select("#calendar"), W = svg.node().clientWidth;
+  const rows = DAILY.filter(d => d.station_id === S.station && d.pollutant === S.pol);
+  const byDay = new Map(rows.map(r => [fmtISO(r.date), r]));
+  const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k];
+  const years = d3.range(+META.start.slice(0, 4), +META.end.slice(0, 4) + 1);
+  const cell = Math.max(8, Math.min(16, Math.floor((W - 80) / 54))), M = { l: 74, t: 18 };
+  const yearH = cell * 7 + 26;
+  svg.attr("height", M.t + years.length * yearH).selectAll("*").remove();
+  const color = colorScale(rows.map(r => r.mean));
+  const thr = META.thresholds[S.pol];
+  const [ra, rb] = curRange();
+
+  let note = "";
+  if (S.mode === "types" && !kk) note = "Day types are not available for this station and pollutant.";
+  else if (S.mode === "types") note = `${S.k} day types · silhouette ${kk.silhouette.toFixed(2)} (low = types overlap) · grey squares: too few valid hours to classify`;
+  else note = `colour = daily mean (${unit(S.pol)})${thr ? ` · black outline = above ${thr}` : ""} · white = not enough valid hours`;
+  d3.select("#cal-note").text(note);
+
+  years.forEach((yr, yi) => {
+    const g = svg.append("g").attr("transform", `translate(${M.l},${M.t + yi * yearH})`);
+    g.append("text").attr("x", -70).attr("y", cell * 3.5 + 4).attr("font-weight", 600).attr("font-size", 13).text(yr);
+    ["S", "M", "T", "W", "T", "F", "S"].forEach((l, i) => g.append("text").attr("x", -8).attr("y", i * cell + cell * .75).attr("text-anchor", "end").attr("fill", "#6b6b70").attr("font-size", 9).text(l));
+    const days = d3.utcDays(new Date(Date.UTC(yr, 0, 1)), new Date(Date.UTC(yr + 1, 0, 1))).filter(d => d >= parseISO(META.start) && d <= parseISO(META.end));
+    g.selectAll("text.m").data(d3.utcMonths(new Date(Date.UTC(yr, 0, 1)), new Date(Date.UTC(yr + 1, 0, 1)))).join("text").attr("class", "m")
+      .attr("x", d => d3.utcSunday.count(d3.utcYear(d), d) * cell).attr("y", -4).attr("fill", "#6b6b70").attr("font-size", 10).text(d3.utcFormat("%b"));
+    g.selectAll("rect").data(days).join("rect")
+      .attr("x", d => d3.utcSunday.count(d3.utcYear(d), d) * cell).attr("y", d => d.getUTCDay() * cell)
+      .attr("width", cell - 1.5).attr("height", cell - 1.5).attr("rx", 2)
+      .attr("fill", d => {
+        const key = fmtISO(d), r = byDay.get(key);
+        if (S.mode === "types" && kk) { const c = kk.labels[key]; return c == null ? "#f0f0f0" : TYPE_COLORS[c]; }
+        return r && r.mean != null ? color(r.mean) : "#fff";
+      })
+      .attr("stroke", d => {
+        const key = fmtISO(d), r = byDay.get(key);
+        if (key === S.day) return "#000";
+        if (S.mode === "conc" && thr && r && r.mean > thr) return "#000";
+        return S.mode === "conc" && !(r && r.mean != null) ? "#ddd" : "none";
+      })
+      .attr("stroke-width", d => (fmtISO(d) === S.day ? 2.2 : 1))
+      .attr("opacity", d => {
+        const inRange = d >= ra && d < rb;
+        if (S.mode === "types" && kk && S.type != null) return kk.labels[fmtISO(d)] === S.type ? 1 : .15;
+        return inRange ? 1 : .25;
+      })
+      .style("cursor", "pointer")
+      .on("mousemove", (ev, d) => {
+        const key = fmtISO(d), r = byDay.get(key);
+        const t = kk && kk.labels[key] != null ? `<br>day type ${kk.labels[key] + 1}` : "";
+        showTip(ev, `<b>${fmtDate(d)}</b><br>daily mean: ${r && r.mean != null ? r.mean.toFixed(1) + " " + unit(S.pol) : "not enough valid hours"}` +
+          (r && r.max != null ? `<br>highest hour: ${r.max.toFixed(1)}` : "") + (r ? `<br>valid hours: ${r.n_hours}` : "") + t);
+      })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { const key = fmtISO(d); S.day = S.day === key ? null : key; update(); });
+  });
+}
+
+// ---------------------------------------------------------------- 3. hour x day heatmap (canvas)
+async function drawHeat() {
+  const wrap = document.querySelector("#p-heat .canvaswrap"), W = wrap.clientWidth;
+  const M = { l: 34, r: 8, t: 6, b: 50 }, H = 320;
+  const canvas = d3.select("#heat"), axes = d3.select("#heat-axes");
+  axes.attr("height", H).selectAll("*").remove();
+  const h = await getJSON(hourlyURL(S.station, S.pol));
+  if (!h) { d3.select("#heat-note").text("no data"); return; }
+  const [a, b] = curRange();
+  const rows = sliceHourly(h, +a, +b);
+  const nDays = Math.round((b - a) / DAY), pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const dpr = devicePixelRatio || 1;
+  canvas.attr("width", W * dpr).attr("height", H * dpr).style("width", W + "px").style("height", H + "px");
+  const ctx = canvas.node().getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const allOk = sliceHourly(h, ...fullRange().map(Number)).filter(r => r.f === "ok").map(r => r.v);
+  const color = colorScale(allOk);
+  const cw = pw / nDays, ch = ph / 24;
+  const x = d3.scaleUtc().domain([a, b]).range([M.l, M.l + pw]);
+  for (const r of rows) {
+    const di = Math.floor((r.t - a) / DAY), hr = new Date(r.t).getUTCHours();
+    const px = M.l + di * cw, py = M.t + (23 - hr) * ch;
+    if (usable(r)) { ctx.fillStyle = color(r.v); ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
+    else if (r.f === "calibration") { ctx.fillStyle = "#deebf7"; ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
+    else if (r.f !== "missing") { ctx.fillStyle = "#ececec"; ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
+  }
+  if (S.day) {
+    const d = parseISO(S.day);
+    if (d >= a && d < b) { ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5; ctx.strokeRect(x(d), M.t, Math.max(cw, 2), ph); }
+  }
+  const yh = d3.scaleLinear().domain([0, 24]).range([M.t + ph, M.t]);
+  axes.append("g").attr("class", "axis").attr("transform", `translate(0,${M.t + ph})`).call(d3.axisBottom(x).ticks(W / 90));
+  axes.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(yh).tickValues([0, 6, 12, 18]).tickFormat(d => String(d).padStart(2, "0")));
+  axes.append("text").attr("x", 2).attr("y", M.t + ph / 2).attr("fill", "#6b6b70").attr("transform", `rotate(-90 8 ${M.t + ph / 2})`).attr("text-anchor", "middle").text("hour of day");
+  // legend
+  const lg = axes.append("g").attr("transform", `translate(${M.l},${H - 4})`);
+  const lw = Math.min(160, pw / 3);
+  d3.range(0, 1.0001, 0.05).forEach(t => lg.append("rect").attr("x", t * lw).attr("y", -6).attr("width", lw / 20 + .5).attr("height", 6).attr("fill", color(t * color.domain()[1])));
+  lg.append("text").attr("x", lw + 12).attr("y", 0).attr("fill", "#6b6b70").text(`light = 0, dark = ${color.domain()[1].toFixed(0)}+ ${unit(S.pol)} (98th percentile of this station)`);
+  const n = rows.length, nOk = rows.filter(r => r.f === "ok").length, nCal = rows.filter(r => r.f === "calibration").length;
+  d3.select("#heat-note").text(`${nDays} days · ${(100 * nOk / Math.max(1, n)).toFixed(0)}% valid hours · ${nCal} calibration hours ${S.showCal ? "shown" : "hidden (light blue)"} · grey = invalid / down, white = no data`);
+  // hover
+  axes.append("rect").attr("x", M.l).attr("y", M.t).attr("width", pw).attr("height", ph).attr("fill", "transparent")
+    .on("mousemove", ev => {
+      const [mx, my] = d3.pointer(ev);
+      const di = Math.floor((mx - M.l) / cw), hr = 23 - Math.floor((my - M.t) / ch);
+      const r = rows.find(q => Math.floor((q.t - a) / DAY) === di && new Date(q.t).getUTCHours() === hr);
+      if (!r) return hideTip();
+      showTip(ev, `<b>${fmtDate(new Date(r.t))}</b> ${String(hr).padStart(2, "0")}:00–${String(hr + 1).padStart(2, "0")}:00<br>` +
+        (r.v != null ? `${r.v} ${unit(S.pol)}<br>` : "") + FLAG_LABEL[r.f]);
+    })
+    .on("mouseleave", hideTip)
+    .on("click", ev => { const di = Math.floor((d3.pointer(ev)[0] - M.l) / cw); S.day = fmtISO(new Date(+a + di * DAY)); update(); });
+}
+
+// ---------------------------------------------------------------- 4. day types
+async function drawTypes() {
+  const box = d3.select("#types"); box.selectAll("*").remove();
+  const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k];
+  if (!kk) { box.append("div").attr("class", "empty").text("Day types are computed for NO2, O3, PM10 and PM2.5 only."); d3.select("#types-note").text(""); return; }
+  d3.select("#types-note").text(`${cl.n_days} days with ≥ 20 valid hours · silhouette ${kk.silhouette.toFixed(2)} · Fri/Sat would be 29% if spread evenly`);
+  let dayProfile = null, dayType = null;
+  if (S.day) {
+    dayType = kk.labels[S.day] ?? null;
+    const h = await getJSON(hourlyURL(S.station, S.pol));
+    const r = sliceHourly(h, +parseISO(S.day), +parseISO(S.day) + DAY);
+    dayProfile = r.map(q => (q.f === "ok" ? q.v : null));
+  }
+  const ymax = d3.max(kk.types, t => d3.max(t.q75)) * 1.05;
+  const w = 150, hh = 74;
+  const x = d3.scaleLinear().domain([0, 23]).range([4, w - 4]), y = d3.scaleLinear().domain([0, ymax]).range([hh - 4, 4]);
+  const monthsTxt = m => { const top = d3.range(12).sort((i, j) => m[j] - m[i]).slice(0, 3).filter(i => m[i] > 0); return top.map(i => d3.utcFormat("%b")(new Date(Date.UTC(2025, i, 1)))).join(", "); };
+  kk.types.forEach((t, i) => {
+    const card = box.append("div").attr("class", "type-card").classed("dim", S.type != null && S.type !== i).classed("sel", S.type === i)
+      .on("click", () => { S.type = S.type === i ? null : i; S.mode = "types"; update(); });
+    card.append("h3").html(`<span class="swatch" style="background:${TYPE_COLORS[i]}"></span>Type ${i + 1}`);
+    const svg = card.append("svg").attr("viewBox", `0 0 ${w} ${hh}`).attr("height", hh);
+    svg.append("path").attr("d", d3.area().x((d, j) => x(j)).y0((d, j) => y(t.q25[j])).y1((d, j) => y(t.q75[j]))(t.median)).attr("fill", TYPE_COLORS[i]).attr("opacity", .35);
+    svg.append("path").attr("d", d3.line().x((d, j) => x(j)).y(d => y(d))(t.median)).attr("fill", "none").attr("stroke", TYPE_COLORS[i] === "#bdbdbd" ? "#555" : TYPE_COLORS[i]).attr("stroke-width", 2);
+    if (dayProfile && dayType === i) svg.append("path").attr("d", d3.line().defined(d => d != null).x((d, j) => x(j)).y(d => y(d))(dayProfile)).attr("fill", "none").attr("stroke", "#000").attr("stroke-width", 1.2);
+    [0, 6, 12, 18].forEach(hr => svg.append("text").attr("x", x(hr)).attr("y", hh).attr("font-size", 8).attr("fill", "#999").text(String(hr).padStart(2, "0")));
+    card.append("p").text(`${t.n} days · Fri/Sat ${(100 * t.fri_sat).toFixed(0)}% · mostly ${monthsTxt(t.months)}`);
+    card.append("p").text(`peak ${t.median.indexOf(d3.max(t.median))}:00 · median ${d3.median(t.median).toFixed(0)} ${unit(S.pol)}`);
+  });
+  if (S.day) box.append("div").attr("class", "note").style("grid-column", "1/-1")
+    .text(dayType != null ? `Selected day ${S.day} is type ${dayType + 1} (black line).` : `Selected day ${S.day} was not classified (too few valid hours).`);
+  box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level.`);
+}
+
+// ---------------------------------------------------------------- 5. profiles (small multiples)
+async function drawProfiles() {
+  const box = d3.select("#profiles"); box.selectAll("*").remove();
+  const stations = S.compare.filter(id => hasPol(id, S.pol));
+  if (!stations.length) { box.append("div").attr("class", "empty").text("Tick at least one station under “Compare stations”."); return; }
+  const [a, b] = curRange();
+  const stats = [];
+  for (const id of stations) {
+    const h = await getJSON(hourlyURL(id, S.pol));
+    const rows = sliceHourly(h, +a, +b).filter(usable);
+    const by = d3.range(24).map(hr => rows.filter(r => new Date(r.t).getUTCHours() === hr).map(r => r.v).sort(d3.ascending));
+    stats.push({ id, n: rows.length, q: by.map(v => v.length ? [d3.quantile(v, .25), d3.quantile(v, .5), d3.quantile(v, .75)] : null) });
+  }
+  const ymax = d3.max(stats, s => d3.max(s.q, q => q && q[2])) * 1.05 || 1;
+  const w = 170, hh = 110, x = d3.scaleLinear().domain([0, 23]).range([26, w - 4]), y = d3.scaleLinear().domain([0, ymax]).range([hh - 14, 4]).nice();
+  for (const s of stats) {
+    const card = box.append("div").attr("class", "prof").classed("active", s.id === S.station);
+    card.append("h3").html(`<span class="swatch" style="background:${STATION_COLORS[s.id]}"></span>${STATION_LABEL[s.id]} <span class="note">${s.n} h</span>`);
+    const svg = card.append("svg").attr("viewBox", `0 0 ${w} ${hh}`).attr("height", hh).style("cursor", "pointer")
+      .on("click", () => { S.station = s.id; update(); });
+    svg.append("g").attr("class", "axis").attr("transform", "translate(26,0)").call(d3.axisLeft(y).ticks(4).tickSize(3));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(0,${hh - 14})`).call(d3.axisBottom(x).tickValues([0, 6, 12, 18]).tickSize(3).tickFormat(d => String(d).padStart(2, "0")));
+    const ok = s.q.map((q, i) => ({ i, q })).filter(d => d.q);
+    svg.append("path").attr("d", d3.area().x(d => x(d.i)).y0(d => y(d.q[0])).y1(d => y(d.q[2]))(ok)).attr("fill", STATION_COLORS[s.id]).attr("opacity", .25);
+    svg.append("path").attr("d", d3.line().x(d => x(d.i)).y(d => y(d.q[1]))(ok)).attr("fill", "none").attr("stroke", STATION_COLORS[s.id]).attr("stroke-width", 1.8);
+    svg.append("rect").attr("x", 26).attr("y", 0).attr("width", w - 30).attr("height", hh - 14).attr("fill", "transparent")
+      .on("mousemove", ev => {
+        const i = Math.round(x.invert(d3.pointer(ev)[0])), q = s.q[i];
+        if (q) showTip(ev, `<b>${STATION_LABEL[s.id]}</b> ${String(i).padStart(2, "0")}:00<br>median ${q[1].toFixed(1)} · middle 50%: ${q[0].toFixed(1)}–${q[2].toFixed(1)} ${unit(S.pol)}`);
+      }).on("mouseleave", hideTip);
+  }
+}
+
+// ---------------------------------------------------------------- 6. weather (binned scatter)
+async function drawWeather() {
+  const svg = d3.select("#weather"), W = svg.node().clientWidth, H = 280, M = { l: 46, r: 70, t: 8, b: 34 };
+  svg.attr("height", H).selectAll("*").remove();
+  const st = hasPol(S.station, "Temp") ? S.station : META.stations.find(s => s.pollutants.includes("Temp") && s.pollutants.includes(S.pol))?.id;
+  if (!st) { d3.select("#wx-note").text(""); svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle").attr("fill", "#6b6b70").text(`Temperature is measured only at Be'er Sheva, which has no ${S.pol}.`); return; }
+  const [a, b] = curRange();
+  const hp = await getJSON(hourlyURL(st, S.pol)), ht = await getJSON(hourlyURL(st, "Temp"));
+  const P = sliceHourly(hp, +a, +b), T = sliceHourly(ht, +a, +b);
+  const pts = P.map((p, i) => ({ v: p.v, t: T[i] && T[i].v, ok: usable(p) && T[i] && T[i].f === "ok" })).filter(d => d.ok);
+  if (pts.length < 20) { svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle").attr("fill", "#6b6b70").text("Too few hours with both values in the selected period."); return; }
+  const x = d3.scaleLinear().domain(d3.extent(pts, d => d.t)).nice().range([M.l, W - M.r]);
+  const y = d3.scaleLinear().domain([0, d3.quantile(pts.map(d => d.v).sort(d3.ascending), .995)]).nice().range([H - M.b, M.t]);
+  const nx = 40, ny = 30, bins = new Map();
+  const bx = d => Math.min(nx - 1, Math.floor((x(d.t) - M.l) / (W - M.l - M.r) * nx)), by = d => Math.min(ny - 1, Math.max(0, Math.floor((H - M.b - y(d.v)) / (H - M.b - M.t) * ny)));
+  for (const d of pts) { const k = bx(d) + "," + by(d); bins.set(k, (bins.get(k) || 0) + 1); }
+  const cmax = d3.max(bins.values()), col = d3.scaleSequentialLog(d3.interpolateGreys).domain([1, cmax]);
+  const cw = (W - M.l - M.r) / nx, ch = (H - M.b - M.t) / ny;
+  svg.append("g").selectAll("rect").data([...bins]).join("rect")
+    .attr("x", ([k]) => M.l + +k.split(",")[0] * cw).attr("y", ([k]) => H - M.b - (+k.split(",")[1] + 1) * ch)
+    .attr("width", cw + .3).attr("height", ch + .3).attr("fill", ([, c]) => col(c))
+    .on("mousemove", (ev, [k, c]) => {
+      const [i, j] = k.split(",").map(Number);
+      showTip(ev, `${c} hours<br>${x.invert(M.l + i * cw).toFixed(1)}–${x.invert(M.l + (i + 1) * cw).toFixed(1)} °C<br>${y.invert(H - M.b - j * ch).toFixed(0)}–${y.invert(H - M.b - (j + 1) * ch).toFixed(0)} ${unit(S.pol)}`);
+    }).on("mouseleave", hideTip);
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - M.b})`).call(d3.axisBottom(x).ticks(6));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5));
+  svg.append("text").attr("x", (M.l + W - M.r) / 2).attr("y", H - 4).attr("text-anchor", "middle").attr("fill", "#6b6b70").text("temperature °C");
+  svg.append("text").attr("x", 4).attr("y", M.t + 2).attr("dy", ".7em").attr("fill", "#6b6b70").text(unit(S.pol));
+  const lg = svg.append("g").attr("transform", `translate(${W - M.r + 14},${M.t + 10})`);
+  [1, Math.round(Math.sqrt(cmax)), cmax].forEach((c, i) => { lg.append("rect").attr("y", i * 16).attr("width", 12).attr("height", 12).attr("fill", col(c)).attr("stroke", "#ccc"); lg.append("text").attr("x", 16).attr("y", i * 16 + 10).text(c + " h"); });
+  const r = pearson(pts.map(d => d.t), pts.map(d => d.v));
+  d3.select("#wx-note").text(`${STATION_LABEL[st]} · ${pts.length.toLocaleString()} hours in the selected period · darker = more hours · Pearson r = ${r.toFixed(2)} (association, not cause)`);
+}
+function pearson(a, b) {
+  const ma = d3.mean(a), mb = d3.mean(b); let n = 0, da = 0, db = 0;
+  for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) ** 2; db += (b[i] - mb) ** 2; }
+  return n / Math.sqrt(da * db);
+}
+
+// ---------------------------------------------------------------- update loop
+let busy = Promise.resolve();
+function update() {
+  ensureValid(); syncControls(); writeHash();
+  busy = busy.then(() => Promise.all([drawTimeline(), drawCalendar(), drawHeat(), drawTypes(), drawProfiles(), drawWeather()])).catch(console.error);
+}
+
+(async function init() {
+  META = await getJSON("data/meta.json");
+  DAILY = await d3.csv("data/daily.csv", d => ({ station_id: d.station_id, pollutant: d.pollutant, date: parseISO(d.date),
+    mean: d.mean === "" ? null : +d.mean, max: d.max === "" ? null : +d.max, n_hours: +d.n_hours }));
+  readHash(); buildControls(); update();
+  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(update, 200); });
+})();

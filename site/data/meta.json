@@ -1,0 +1,89 @@
+{
+ "start": "2025-01-01",
+ "end": "2026-12-15",
+ "timezone": "UTC+2 all year",
+ "flags": [
+  "ok",
+  "calibration",
+  "low_samples",
+  "invalid",
+  "down",
+  "missing",
+  "negative",
+  "calm"
+ ],
+ "thresholds": {
+  "PM10": 130,
+  "PM2.5": 37.5
+ },
+ "stations": [
+  {
+   "id": "beer-sheva",
+   "name": "באר שבע, שכונה ו",
+   "type": "urban",
+   "pollutants": [
+    "NO2",
+    "O3",
+    "PM10",
+    "PM2.5",
+    "NOX",
+    "Temp",
+    "RH"
+   ]
+  },
+  {
+   "id": "arad",
+   "name": "ערד, נגב מזרחי",
+   "type": "town",
+   "pollutants": [
+    "NO2",
+    "O3",
+    "PM10",
+    "PM2.5",
+    "NOX"
+   ]
+  },
+  {
+   "id": "kuseife",
+   "name": "כסייפה, כסייפה",
+   "type": "town",
+   "pollutants": [
+    "PM10",
+    "PM2.5"
+   ]
+  },
+  {
+   "id": "ketura",
+   "name": "קטורה, קטורה",
+   "type": "background",
+   "pollutants": [
+    "NO2",
+    "O3",
+    "PM2.5",
+    "NOX"
+   ]
+  },
+  {
+   "id": "neot-hovav",
+   "name": "מועצה תעשייתית נאות חובב, נאות חובב מרכזית",
+   "type": "industrial",
+   "pollutants": [
+    "NO2",
+    "PM10",
+    "PM2.5",
+    "SO2",
+    "NOX"
+   ]
+  }
+ ],
+ "units": {
+  "NO2": "µg/m³",
+  "NOX": "µg/m³",
+  "O3": "µg/m³",
+  "PM10": "µg/m³",
+  "PM2.5": "µg/m³",
+  "RH": "%",
+  "SO2": "µg/m³",
+  "Temp": "°C"
+ }
+}

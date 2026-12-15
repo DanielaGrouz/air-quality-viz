@@ -14,7 +14,10 @@ Interactive visualization project, course 237.1.4962 (Visualization, Peter Bak, 
 | `config/calibration_hours.csv` | Daily calibration hours per station and pollutant (status code 85 on the site) |
 | `scripts/clean.py` | Turns the raw exports into the processed tables |
 | `data/processed/` | `hourly.csv`, `daily.csv`, `quality_report.md` (generated, do not edit by hand) |
-| `site/` | The website (HTML + D3, no build step) |
+| `scripts/sketches.py` | Design-space sketches (stage 2) drawn from the processed data |
+| `docs/design/` | `DESIGN_SPACE.md` and the sketch images: 2–3 alternative idioms per task with the reasoning |
+| `scripts/build_site_data.py` | Builds the small data files the website loads, including the k-means day types |
+| `site/` | The website: `index.html`, `app.js`, `style.css`, D3 v7 in `site/lib/`, data in `site/data/` |
 | `AI_LOG.md` | AI use documentation required by the course |
 
 ## Getting the raw data
@@ -47,7 +50,13 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 python scripts/clean.py
+python scripts/sketches.py      # optional: regenerate the design sketches
+python scripts/build_site_data.py   # writes site/data/ (daily table, hourly series, day types)
+python -m http.server 8000 -d site  # then open http://localhost:8000
 ```
+
+GitHub Pages: Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/ (root)`.
+The root `index.html` forwards to `site/`, so the address is `https://<user>.github.io/air-quality-viz/`.
 
 ## Data conventions
 
