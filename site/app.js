@@ -79,21 +79,30 @@ function readHash() {
 }
 
 // ---------------------------------------------------------------- controls
+const POL_INFO = { NO2: "traffic", O3: "sun-made", PM10: "dust", "PM2.5": "fine particles", SO2: "industry" };
 function buildControls() {
-  const pols = [...new Set(META.stations.flatMap(s => s.pollutants))].filter(p => !["Temp", "RH", "NOX"].includes(p));
-  d3.select("#pol").selectAll("option").data(pols).join("option").attr("value", d => d).text(d => d);
-  d3.select("#station").selectAll("option").data(META.stations).join("option").attr("value", d => d.id)
-    .text(d => `${STATION_LABEL[d.id]} (${d.type})`);
-  const lab = d3.select("#compare").selectAll("label").data(META.stations).join("label").attr("class", "check");
-  lab.append("input").attr("type", "checkbox").attr("value", d => d.id);
-  lab.append("span").attr("class", "swatch").style("background", d => STATION_COLORS[d.id]);
-  lab.append("span").text(d => STATION_LABEL[d.id]);
+  const pols = [...new Set(META.stations.flatMap(s => s.pollutants))].filter(p => POL_INFO[p]);
+  d3.select("#pol").selectAll("button").data(pols).join("button").attr("class", "pill").attr("role", "radio")
+    .html(d => `<b>${d}</b><span>${POL_INFO[d]}</span>`)
+    .on("click", (ev, d) => { S.pol = d; S.type = null; ensureValid(); update(); });
 
-  d3.select("#pol").on("change", e => { S.pol = e.target.value; S.type = null; ensureValid(); update(); });
-  d3.select("#station").on("change", e => { S.station = e.target.value; S.type = null; if (!S.compare.includes(S.station)) S.compare.push(S.station); ensureValid(); update(); });
-  d3.select("#compare").selectAll("input").on("change", () => {
-    S.compare = d3.select("#compare").selectAll("input").filter(function () { return this.checked; }).data().map(d => d.id); update();
-  });
+  const chip = d3.select("#stations").selectAll("div.chip").data(META.stations).join("div").attr("class", "chip")
+    .style("--c", d => STATION_COLORS[d.id]).attr("tabindex", 0)
+    .on("click", (ev, d) => {
+      if (!d.pollutants.includes(S.pol)) return;
+      S.compare = S.compare.includes(d.id) ? S.compare.filter(x => x !== d.id) : [...S.compare, d.id];
+      update();
+    });
+  chip.append("span").attr("class", "dot").style("background", d => STATION_COLORS[d.id]);
+  const txt = chip.append("span");
+  txt.append("span").attr("class", "nm").text(d => STATION_LABEL[d.id]);
+  txt.append("span").attr("class", "tp").text(d => ` · ${d.type}`);
+  chip.append("button").attr("class", "focus").attr("type", "button").attr("aria-label", "Make focus station").text("◎")
+    .on("click", (ev, d) => {
+      ev.stopPropagation(); if (!d.pollutants.includes(S.pol)) return;
+      S.station = d.id; S.type = null; if (!S.compare.includes(d.id)) S.compare.push(d.id); update();
+    });
+
   d3.select("#showCal").on("change", e => { S.showCal = e.target.checked; update(); });
   d3.select("#k").on("change", e => { S.k = +e.target.value; S.type = null; update(); });
   d3.selectAll("#calmode button").on("click", function () { S.mode = this.dataset.mode; update(); });
@@ -101,10 +110,24 @@ function buildControls() {
   d3.select("#copy").on("click", async () => {
     writeHash();
     try { await navigator.clipboard.writeText(location.href); d3.select("#copy").text("Link copied ✓"); }
-    catch { prompt("Copy this link:", location.href); }
+    catch { d3.select("#copy").text("Copy the address bar"); }
     setTimeout(() => d3.select("#copy").text("Copy link to this view"), 1800);
   });
+
+  const y0 = +META.start.slice(0, 4), end = new Date(parseISO(META.end).getTime() + DAY);
+  PRESETS = [
+    { label: "Whole period", r: null },
+    { label: `Year ${y0}`, r: [Date.UTC(y0, 0, 1), Date.UTC(y0 + 1, 0, 1)] },
+    { label: `Year ${y0 + 1}`, r: [Date.UTC(y0 + 1, 0, 1), +end] },
+    { label: `Summer ${y0}`, r: [Date.UTC(y0, 5, 1), Date.UTC(y0, 8, 1)] },
+    { label: `Winter ${y0}/${String(y0 + 1).slice(2)}`, r: [Date.UTC(y0, 11, 1), Date.UTC(y0 + 1, 2, 1)] },
+    { label: "Last 30 days", r: [+end - 30 * DAY, +end] },
+    { label: "Last 7 days", r: [+end - 7 * DAY, +end] },
+  ];
+  d3.select("#presets").selectAll("button").data(PRESETS).join("button").attr("type", "button").text(d => d.label)
+    .on("click", (ev, d) => { S.range = d.r ? d.r.map(t => new Date(t)) : null; update(); });
 }
+let PRESETS = [];
 function ensureValid() {
   if (!stationMeta(S.station)) S.station = "beer-sheva";
   if (!hasPol(S.station, S.pol)) {
@@ -114,17 +137,44 @@ function ensureValid() {
   S.compare = S.compare.filter(id => stationMeta(id));
 }
 function syncControls() {
-  d3.select("#pol").property("value", S.pol);
-  d3.select("#station").property("value", S.station);
-  d3.select("#station").selectAll("option").property("disabled", d => !d.pollutants.includes(S.pol));
-  d3.select("#compare").selectAll("input").property("checked", d => S.compare.includes(d.id))
-    .property("disabled", d => !d.pollutants.includes(S.pol));
-  d3.select("#compare").selectAll("label").style("opacity", d => (d.pollutants.includes(S.pol) ? 1 : 0.4))
-    .attr("title", d => (d.pollutants.includes(S.pol) ? "" : `${S.pol} is not measured here`));
+  d3.select("#pol").selectAll("button").classed("on", d => d === S.pol).attr("aria-checked", d => d === S.pol);
+  d3.select("#stations").selectAll("div.chip")
+    .classed("on", d => S.compare.includes(d.id) && d.pollutants.includes(S.pol))
+    .classed("active", d => d.id === S.station)
+    .classed("off", d => !d.pollutants.includes(S.pol))
+    .attr("title", d => d.pollutants.includes(S.pol)
+      ? `${STATION_LABEL[d.id]} measures ${d.pollutants.filter(p => POL_INFO[p]).join(", ")}`
+      : `${STATION_LABEL[d.id]} does not measure ${S.pol} (it measures ${d.pollutants.filter(p => POL_INFO[p]).join(", ")})`);
+  d3.select("#stations").selectAll("div.chip").select(".tp")
+    .text(d => (d.pollutants.includes(S.pol) ? ` · ${d.type}` : ` · no ${S.pol} here`));
   d3.select("#showCal").property("checked", S.showCal);
   d3.select("#k").property("value", S.k);
   d3.selectAll("#calmode button").classed("on", function () { return this.dataset.mode === S.mode; });
   d3.selectAll(".station-name").text(`· ${STATION_LABEL[S.station]} · ${S.pol}`);
+  const [a, b] = curRange(), nd = Math.round((b - a) / DAY);
+  d3.select("#range-readout").html(`<span class="d">${d3.utcFormat("%-d %b %Y")(a)}</span><span class="arrow">→</span>` +
+    `<span class="d">${d3.utcFormat("%-d %b %Y")(new Date(b - DAY))}</span><span class="n">${nd} days</span>`);
+  d3.select("#presets").selectAll("button").classed("on", d => (d.r == null ? S.range == null : S.range && +S.range[0] === d.r[0] && +S.range[1] === d.r[1]));
+}
+
+// ---------------------------------------------------------------- KPIs for the current selection
+async function drawKPIs() {
+  const [a, b] = curRange(), h = await getJSON(hourlyURL(S.station, S.pol));
+  const rows = sliceHourly(h, +a, +b), ok = rows.filter(r => r.f === "ok");
+  const daily = DAILY.filter(d => d.station_id === S.station && d.pollutant === S.pol && d.date >= a && d.date < b && d.mean != null);
+  const thr = META.thresholds[S.pol], top = d3.greatest(ok, r => r.v);
+  const peakHour = d3.greatest(d3.rollups(ok, v => d3.median(v, r => r.v), r => new Date(r.t).getUTCHours()), d => d[1]);
+  const k = [
+    { v: STATION_LABEL[S.station], l: `focus station · ${S.pol} (${POL_INFO[S.pol] || ""})` },
+    { v: ok.length ? d3.median(ok, r => r.v).toFixed(1) : "–", u: unit(S.pol), l: "median hour in period" },
+    { v: peakHour ? String(peakHour[0]).padStart(2, "0") + ":00" : "–", l: "hour with the highest median" },
+    { v: top ? top.v.toFixed(0) : "–", u: unit(S.pol), l: top ? `highest hour · ${d3.utcFormat("%-d %b %Y")(new Date(top.t))}` : "highest hour" },
+    thr ? { v: daily.filter(d => d.mean > thr).length, u: `of ${daily.length}`, l: `days above ${thr} (daily mean)` }
+        : { v: daily.length, l: "days with a valid daily mean" },
+    { v: rows.length ? (100 * ok.length / rows.length).toFixed(0) + "%" : "–", l: "valid hours" },
+  ];
+  d3.select("#kpis").selectAll("div.kpi").data(k).join("div").attr("class", "kpi")
+    .html(d => `<div class="v">${d.v}${d.u ? `<small>${d.u}</small>` : ""}</div><div class="l">${d.l}</div>`);
 }
 
 // ---------------------------------------------------------------- 1. timeline + brush + availability
@@ -132,15 +182,16 @@ let brush, brushG, xTime;
 async function drawTimeline() {
   const svg = d3.select("#timeline");
   const W = svg.node().clientWidth, stations = S.compare.filter(id => hasPol(id, S.pol));
-  const M = { l: 74, r: 12, t: 16, b: 22 }, plotH = 150, stripH = 9, H = M.t + plotH + 34 + stations.length * (stripH + 2) + M.b;
+  const M = { l: 74, r: 12, t: 16, b: 22 }, plotH = 170, stripH = 9, H = M.t + plotH + 34 + stations.length * (stripH + 2) + M.b;
   svg.attr("height", H).selectAll("*").remove();
   const isPM = S.pol.startsWith("PM");
   xTime = d3.scaleUtc().domain(fullRange()).range([M.l, W - M.r]);
   const rows = DAILY.filter(d => d.pollutant === S.pol && stations.includes(d.station_id) && d.mean != null);
   const ymax = d3.max(rows, d => d.mean) || 1;
-  const y = isPM ? d3.scaleLog().domain([Math.max(1, d3.min(rows, d => d.mean) || 1), ymax]).range([M.t + plotH, M.t]).nice()
+  const y = isPM ? d3.scaleLog().domain([Math.max(1, d3.min(rows, d => d.mean) || 1), ymax * 1.15]).range([M.t + plotH, M.t])
                  : d3.scaleLinear().domain([0, ymax]).range([M.t + plotH, M.t]).nice();
-  d3.select("#tl-note").text(`${stations.length} station(s) · ${unit(S.pol)}${isPM ? " · log scale (dust events reach 10× normal)" : ""} · drag to select a period`);
+  d3.select("#tl-note").text(`${stations.length} station(s) · daily mean in ${unit(S.pol)}${isPM ? " · logarithmic scale, because dust days reach 10–30× a normal day" : ""} · strips below: data availability (orange few samples, red invalid / down, white no data)`);
+  svg.append("g").attr("class", "grid-lines").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - M.l - M.r)).tickFormat(""));
 
   svg.append("g").attr("class", "axis").attr("transform", `translate(0,${M.t + plotH})`).call(d3.axisBottom(xTime).ticks(W / 90));
   svg.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5, isPM ? "~s" : null));
@@ -163,7 +214,7 @@ async function drawTimeline() {
   }
   // availability strips
   const y0 = M.t + plotH + 34;
-  svg.append("text").attr("x", M.l).attr("y", y0 - 4).attr("fill", "#6b6b70").attr("font-size", 10).text("data availability (worst hour of each day: orange few samples, red invalid / down, white no data)");
+
   const avColor = { ok: "#d9d9d9", low_samples: "#fdd0a2", invalid: "#fb6a4a", down: "#a50f15", missing: "#fff", negative: "#d9d9d9", calm: "#d9d9d9", calibration: "#d9d9d9" };
   const order = ["ok", "low_samples", "invalid", "down", "missing"];
   for (const [i, id] of stations.entries()) {
@@ -195,7 +246,13 @@ async function drawTimeline() {
     update();
   });
   brushG = svg.append("g").attr("class", "brush").call(brush);
+  brushG.selectAll(".handle").attr("fill", "none");
+  const hb = brushG.selectAll(".handle-bar").data([{ type: "w" }, { type: "e" }]).join("rect").attr("class", "handle-bar")
+    .attr("width", 8).attr("height", 34).attr("rx", 4).attr("y", M.t + plotH / 2 - 17).style("pointer-events", "none");
+  const placeHandles = sel => hb.attr("display", sel ? null : "none").attr("x", d => (sel ? (d.type === "w" ? sel[0] : sel[1]) - 4 : 0));
+  brush.on("brush.handles", ev => placeHandles(ev.selection));
   if (S.range) brushG.call(brush.move, S.range.map(xTime));
+  placeHandles(S.range ? S.range.map(xTime) : null);
   svg.on("dblclick", () => { S.range = null; update(); });
 }
 function fillDays(rows) {
@@ -219,9 +276,19 @@ async function drawCalendar() {
 
   let note = "";
   if (S.mode === "types" && !kk) note = "Day types are not available for this station and pollutant.";
-  else if (S.mode === "types") note = `${S.k} day types · silhouette ${kk.silhouette.toFixed(2)} (low = types overlap) · grey squares: too few valid hours to classify`;
-  else note = `colour = daily mean (${unit(S.pol)})${thr ? ` · black outline = above ${thr}` : ""} · white = not enough valid hours`;
+  else if (S.mode === "types") note = `Each day coloured by its day type (panel 4). Light grey = too few valid hours to classify.`;
+  else note = `One square per day. Colour = daily mean; faded squares are outside the selected period. Click a day to inspect it.`;
   d3.select("#cal-note").text(note);
+  const lg = d3.select("#cal-legend").html("");
+  if (S.mode === "types" && kk) kk.types.forEach((t, i) => lg.append("span").html(`<i class="sw" style="background:${TYPE_COLORS[i]}"></i>Type ${i + 1} (${t.n} days)`));
+  else {
+    const ticks = color.ticks(5);
+    lg.append("span").text("daily mean");
+    ticks.forEach(v => lg.append("span").html(`<i class="sw" style="background:${color(v)}"></i>${v}`));
+    lg.append("span").html(`<i class="sw" style="background:${color(color.domain()[1])}"></i>${color.domain()[1].toFixed(0)}+ ${unit(S.pol)}`);
+    if (thr) lg.append("span").html(`<i class="sw" style="background:#fff;border:1.5px solid #000"></i>above ${thr}`);
+    lg.append("span").html(`<i class="sw" style="background:#fff;border:1px solid #ddd"></i>not enough valid hours`);
+  }
 
   years.forEach((yr, yi) => {
     const g = svg.append("g").attr("transform", `translate(${M.l},${M.t + yi * yearH})`);
@@ -301,7 +368,7 @@ async function drawHeat() {
   d3.range(0, 1.0001, 0.05).forEach(t => lg.append("rect").attr("x", t * lw).attr("y", -6).attr("width", lw / 20 + .5).attr("height", 6).attr("fill", color(t * color.domain()[1])));
   lg.append("text").attr("x", lw + 12).attr("y", 0).attr("fill", "#6b6b70").text(`light = 0, dark = ${color.domain()[1].toFixed(0)}+ ${unit(S.pol)} (98th percentile of this station)`);
   const n = rows.length, nOk = rows.filter(r => r.f === "ok").length, nCal = rows.filter(r => r.f === "calibration").length;
-  d3.select("#heat-note").text(`${nDays} days · ${(100 * nOk / Math.max(1, n)).toFixed(0)}% valid hours · ${nCal} calibration hours ${S.showCal ? "shown" : "hidden (light blue)"} · grey = invalid / down, white = no data`);
+  d3.select("#heat-note").text(`One column per day, one row per hour (${nDays} days, ${(100 * nOk / Math.max(1, n)).toFixed(0)}% valid). Light blue = calibration hour${S.showCal ? " (values shown)" : ""}, grey = invalid / down, white = no data. Hover for values, click to select a day.`);
   // hover
   axes.append("rect").attr("x", M.l).attr("y", M.t).attr("width", pw).attr("height", ph).attr("fill", "transparent")
     .on("mousemove", ev => {
@@ -321,7 +388,7 @@ async function drawTypes() {
   const box = d3.select("#types"); box.selectAll("*").remove();
   const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k];
   if (!kk) { box.append("div").attr("class", "empty").text("Day types are computed for NO2, O3, PM10 and PM2.5 only."); d3.select("#types-note").text(""); return; }
-  d3.select("#types-note").text(`${cl.n_days} days with ≥ 20 valid hours · silhouette ${kk.silhouette.toFixed(2)} · Fri/Sat would be 29% if spread evenly`);
+  d3.select("#types-note").text(`k-means groups the ${cl.n_days} days with ≥ 20 valid hours by their 24-hour profile (whole record). Silhouette ${kk.silhouette.toFixed(2)} (1 = clear groups, 0 = overlapping). Fri/Sat would be 29% of a type if spread evenly. Click a type to find its days.`);
   let dayProfile = null, dayType = null;
   if (S.day) {
     dayType = kk.labels[S.day] ?? null;
@@ -331,13 +398,13 @@ async function drawTypes() {
   }
   const ymax = d3.max(kk.types, t => d3.max(t.q75)) * 1.05;
   const w = 150, hh = 74;
-  const x = d3.scaleLinear().domain([0, 23]).range([4, w - 4]), y = d3.scaleLinear().domain([0, ymax]).range([hh - 4, 4]);
+  const x = d3.scaleLinear().domain([0, 23]).range([4, w - 4]), y = d3.scaleLinear().domain([0, ymax]).range([hh - 4, 4]).clamp(true);
   const monthsTxt = m => { const top = d3.range(12).sort((i, j) => m[j] - m[i]).slice(0, 3).filter(i => m[i] > 0); return top.map(i => d3.utcFormat("%b")(new Date(Date.UTC(2025, i, 1)))).join(", "); };
   kk.types.forEach((t, i) => {
     const card = box.append("div").attr("class", "type-card").classed("dim", S.type != null && S.type !== i).classed("sel", S.type === i)
       .on("click", () => { S.type = S.type === i ? null : i; S.mode = "types"; update(); });
     card.append("h3").html(`<span class="swatch" style="background:${TYPE_COLORS[i]}"></span>Type ${i + 1}`);
-    const svg = card.append("svg").attr("viewBox", `0 0 ${w} ${hh}`).attr("height", hh);
+    const svg = card.append("svg").attr("viewBox", `0 0 ${w} ${hh}`).attr("height", hh).style("overflow", "hidden");
     svg.append("path").attr("d", d3.area().x((d, j) => x(j)).y0((d, j) => y(t.q25[j])).y1((d, j) => y(t.q75[j]))(t.median)).attr("fill", TYPE_COLORS[i]).attr("opacity", .35);
     svg.append("path").attr("d", d3.line().x((d, j) => x(j)).y(d => y(d))(t.median)).attr("fill", "none").attr("stroke", TYPE_COLORS[i] === "#bdbdbd" ? "#555" : TYPE_COLORS[i]).attr("stroke-width", 2);
     if (dayProfile && dayType === i) svg.append("path").attr("d", d3.line().defined(d => d != null).x((d, j) => x(j)).y(d => y(d))(dayProfile)).attr("fill", "none").attr("stroke", "#000").attr("stroke-width", 1.2);
@@ -345,8 +412,12 @@ async function drawTypes() {
     card.append("p").text(`${t.n} days · Fri/Sat ${(100 * t.fri_sat).toFixed(0)}% · mostly ${monthsTxt(t.months)}`);
     card.append("p").text(`peak ${t.median.indexOf(d3.max(t.median))}:00 · median ${d3.median(t.median).toFixed(0)} ${unit(S.pol)}`);
   });
-  if (S.day) box.append("div").attr("class", "note").style("grid-column", "1/-1")
-    .text(dayType != null ? `Selected day ${S.day} is type ${dayType + 1} (black line).` : `Selected day ${S.day} was not classified (too few valid hours).`);
+  if (S.day) {
+    const over = dayProfile && d3.max(dayProfile) > ymax;
+    box.append("div").attr("class", "note").style("grid-column", "1/-1")
+      .text(dayType != null ? `Selected day ${S.day} is type ${dayType + 1} (black line${over ? `, cut at the top: it reaches ${d3.max(dayProfile).toFixed(0)} ${unit(S.pol)}` : ""}).`
+                            : `Selected day ${S.day} was not classified (too few valid hours).`);
+  }
   box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level.`);
 }
 
@@ -354,7 +425,7 @@ async function drawTypes() {
 async function drawProfiles() {
   const box = d3.select("#profiles"); box.selectAll("*").remove();
   const stations = S.compare.filter(id => hasPol(id, S.pol));
-  if (!stations.length) { box.append("div").attr("class", "empty").text("Tick at least one station under “Compare stations”."); return; }
+  if (!stations.length) { box.append("div").attr("class", "empty").text("Select at least one station in the bar above."); return; }
   const [a, b] = curRange();
   const stats = [];
   for (const id of stations) {
@@ -385,7 +456,7 @@ async function drawProfiles() {
 
 // ---------------------------------------------------------------- 6. weather (binned scatter)
 async function drawWeather() {
-  const svg = d3.select("#weather"), W = svg.node().clientWidth, H = 280, M = { l: 46, r: 70, t: 8, b: 34 };
+  const svg = d3.select("#weather"), W = svg.node().clientWidth, H = 300, M = { l: 50, r: 70, t: 18, b: 34 };
   svg.attr("height", H).selectAll("*").remove();
   const st = hasPol(S.station, "Temp") ? S.station : META.stations.find(s => s.pollutants.includes("Temp") && s.pollutants.includes(S.pol))?.id;
   if (!st) { d3.select("#wx-note").text(""); svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle").attr("fill", "#6b6b70").text(`Temperature is measured only at Be'er Sheva, which has no ${S.pol}.`); return; }
@@ -415,7 +486,7 @@ async function drawWeather() {
   const lg = svg.append("g").attr("transform", `translate(${W - M.r + 14},${M.t + 10})`);
   [1, Math.round(Math.sqrt(cmax)), cmax].forEach((c, i) => { lg.append("rect").attr("y", i * 16).attr("width", 12).attr("height", 12).attr("fill", col(c)).attr("stroke", "#ccc"); lg.append("text").attr("x", 16).attr("y", i * 16 + 10).text(c + " h"); });
   const r = pearson(pts.map(d => d.t), pts.map(d => d.v));
-  d3.select("#wx-note").text(`${STATION_LABEL[st]} · ${pts.length.toLocaleString()} hours in the selected period · darker = more hours · Pearson r = ${r.toFixed(2)} (association, not cause)`);
+  d3.select("#wx-note").text((st !== S.station ? `Temperature is measured only at Be'er Sheva, so this view shows Be'er Sheva, not ${STATION_LABEL[S.station]}. ` : "") + `Each cell counts hours with that temperature and concentration (${STATION_LABEL[st]}, ${pts.length.toLocaleString()} hours in the period). Darker = more hours. Pearson r = ${r.toFixed(2)}: an association, not a cause.`);
 }
 function pearson(a, b) {
   const ma = d3.mean(a), mb = d3.mean(b); let n = 0, da = 0, db = 0;
@@ -427,7 +498,7 @@ function pearson(a, b) {
 let busy = Promise.resolve();
 function update() {
   ensureValid(); syncControls(); writeHash();
-  busy = busy.then(() => Promise.all([drawTimeline(), drawCalendar(), drawHeat(), drawTypes(), drawProfiles(), drawWeather()])).catch(console.error);
+  busy = busy.then(() => Promise.all([drawKPIs(), drawTimeline(), drawCalendar(), drawHeat(), drawTypes(), drawProfiles(), drawWeather()])).catch(console.error);
 }
 
 (async function init() {

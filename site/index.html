@@ -4,80 +4,116 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Air quality time patterns in southern Israel</title>
-<meta name="claude:search" content="Interactive dashboard of hourly air-pollution measurements from five monitoring stations in southern Israel, 2025–2026. Pick a pollutant and stations, brush a period on the timeline, and explore a calendar heatmap, an hour-by-day heatmap, day-type clusters, station profiles and the link to temperature. Coordinated views in the style of a visual analytics tool.">
+<meta name="claude:search" content="Interactive dashboard of hourly air-pollution measurements from five monitoring stations in southern Israel, 2025–2026. Pick a pollutant and stations, choose a period on the timeline or with presets, and explore a calendar heatmap, an hour-by-day heatmap, day-type clusters, station profiles and the link to temperature. Coordinated views in the style of a visual analytics tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="title">
-    <h1>Air quality time patterns in southern Israel</h1>
-    <p class="sub">Hourly measurements from 5 stations, Jan 2025 – Dec 2026 ·
-      Source: <a href="https://air.sviva.gov.il" target="_blank" rel="noopener">Ministry of Environmental Protection</a> ·
-      Times in UTC+2 all year</p>
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <div>
+        <p class="kicker">Southern Israel · 5 monitoring stations · Jan 2025 – Dec 2026</p>
+        <h1>When is the air worst, and why?</h1>
+        <p class="lede">Hourly air-pollution measurements from the national monitoring network. Choose a pollutant, the stations and a period; every view below follows your choice.</p>
+      </div>
+      <div class="hero-actions">
+        <button id="copy" class="btn light" type="button" title="Copy a link that reopens exactly this view">Copy link to this view</button>
+        <button id="reset" class="btn ghost" type="button">Reset</button>
+      </div>
+    </div>
+    <div id="kpis" class="kpis"></div>
   </div>
-  <div class="controls">
-    <label>Pollutant <select id="pol"></select></label>
-    <label>Active station <select id="station"></select></label>
-    <fieldset id="compare"><legend>Compare stations</legend></fieldset>
-    <label class="check"><input type="checkbox" id="showCal"> Show calibration hours</label>
-    <button id="reset" type="button">Reset view</button>
-    <button id="copy" type="button" title="Copy a link that reopens exactly this view">Copy link to this view</button>
-  </div>
-  <details class="help">
-    <summary>How to use</summary>
-    <ol>
-      <li><b>Timeline:</b> drag across the timeline to choose a period. Every view below shows only that period. Double-click the timeline to clear the selection.</li>
-      <li><b>Calendar:</b> each square is one day of the active station. Switch between <i>concentration</i> and <i>day type</i>. Click a day to select it in all views.</li>
-      <li><b>Hour × day:</b> one column per day, one row per hour. Hover for exact values. Empty = no valid value; hatched blue = daily calibration hour.</li>
-      <li><b>Day types:</b> days with similar daily profiles are grouped (k-means). Click a type to highlight its days in the calendar. Change the number of types with <i>k</i>.</li>
-      <li>The link button copies the current view, so a finding can be reopened exactly.</li>
-    </ol>
-  </details>
 </header>
 
-<main>
+<section class="selector wrap" aria-label="Selection">
+  <div class="sel-block">
+    <div class="sel-label">Pollutant</div>
+    <div id="pol" class="pills" role="radiogroup"></div>
+  </div>
+  <div class="sel-block grow">
+    <div class="sel-label">Stations <span class="hint">click to compare · ◎ = focus station for the detailed views</span></div>
+    <div id="stations" class="chips"></div>
+  </div>
+  <div class="sel-block">
+    <div class="sel-label">Options</div>
+    <label class="switch"><input type="checkbox" id="showCal"><span></span> Show calibration hours</label>
+  </div>
+</section>
+
+<main class="wrap grid">
   <section class="panel wide" id="p-timeline">
-    <div class="phead"><h2>1 · Daily mean over time</h2><span class="note" id="tl-note"></span></div>
+    <div class="phead">
+      <span class="badge">1</span>
+      <div><h2>Period</h2><p class="q">Daily mean of each selected station. Drag on the chart, move or resize the blue window, or pick a preset.</p></div>
+    </div>
+    <div class="period-bar">
+      <div id="range-readout" class="readout"></div>
+      <div id="presets" class="presets"></div>
+    </div>
     <svg id="timeline"></svg>
+    <p class="note" id="tl-note"></p>
   </section>
 
   <section class="panel wide" id="p-calendar">
-    <div class="phead"><h2>2 · Calendar <span class="station-name"></span></h2>
-      <div class="seg" id="calmode">
-        <button data-mode="conc" class="on">Concentration</button><button data-mode="types">Day type</button>
-      </div>
-      <span class="note" id="cal-note"></span>
+    <div class="phead">
+      <span class="badge">2</span>
+      <div><h2>Which days stood out? <span class="station-name"></span></h2><p class="q" id="cal-note"></p></div>
+      <div class="seg" id="calmode"><button data-mode="conc" class="on">Concentration</button><button data-mode="types">Day type</button></div>
     </div>
     <svg id="calendar"></svg>
+    <div id="cal-legend" class="legend-row"></div>
   </section>
 
   <section class="panel" id="p-heat">
-    <div class="phead"><h2>3 · Hour × day <span class="station-name"></span></h2><span class="note" id="heat-note"></span></div>
+    <div class="phead">
+      <span class="badge">3</span>
+      <div><h2>At what hours? <span class="station-name"></span></h2><p class="q" id="heat-note"></p></div>
+    </div>
     <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
   </section>
 
   <section class="panel" id="p-types">
-    <div class="phead"><h2>4 · Day types <span class="station-name"></span></h2>
-      <label>k <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
-      <span class="note" id="types-note"></span>
+    <div class="phead">
+      <span class="badge">4</span>
+      <div><h2>What kinds of days are there? <span class="station-name"></span></h2><p class="q" id="types-note"></p></div>
+      <label class="k">types <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
     </div>
     <div id="types"></div>
   </section>
 
   <section class="panel" id="p-profiles">
-    <div class="phead"><h2>5 · Daily profile by station</h2><span class="note">median and middle 50% of hours in the selected period</span></div>
+    <div class="phead">
+      <span class="badge">5</span>
+      <div><h2>How do the stations differ?</h2><p class="q">Median (line) and middle 50% (band) of each hour of the day, in the selected period. Same scale in every panel.</p></div>
+    </div>
     <div id="profiles"></div>
   </section>
 
   <section class="panel" id="p-weather">
-    <div class="phead"><h2>6 · Relation to temperature</h2><span class="note" id="wx-note"></span></div>
+    <div class="phead">
+      <span class="badge">6</span>
+      <div><h2>Does it follow the temperature?</h2><p class="q" id="wx-note"></p></div>
+    </div>
     <svg id="weather"></svg>
   </section>
+
+  <details class="panel wide help">
+    <summary>How to read and use this page</summary>
+    <ul>
+      <li><b>Period:</b> every view shows only the period selected in panel 1. Double-click the chart to clear it.</li>
+      <li><b>Calendar:</b> one square per day of the focus station. Click a day to mark it in all views; the hour × day view and the day types then show that day.</li>
+      <li><b>Hour × day:</b> one column per day, one row per hour. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero.</li>
+      <li><b>Day types:</b> days whose 24-hour profiles look alike are grouped with k-means. The algorithm proposes groups; reading what they mean is up to you. A low silhouette means the types overlap.</li>
+      <li><b>Copy link:</b> stores the pollutant, stations, period, selected day and type, so a finding can be reopened exactly.</li>
+    </ul>
+  </details>
 </main>
 
-<footer>
+<footer class="wrap">
   <p>Course project, Visualization (237.1.4962), Ben-Gurion University. Data: national air-monitoring network, Israel Ministry of
-  Environmental Protection, values not fully validated. Daily means need 18 valid hours. Calibration hours are excluded unless shown.</p>
+  Environmental Protection (air.sviva.gov.il), not fully validated. Times are UTC+2 all year. Daily means need 18 valid hours.</p>
 </footer>
 
 <div id="tooltip" role="tooltip"></div>
