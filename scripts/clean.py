@@ -35,6 +35,7 @@ STATUS_TOKENS = {
     "רוגע רוח": "calm",           # wind calm (wind speed/direction only)
 }
 MIN_HOURS_FOR_DAILY = 18  # 75% of 24 hours, same rule the site uses for validity
+PERIOD_START = pd.Timestamp("2025-01-01 01:00")  # first hour-ending label of the study period
 
 
 def parse_end_time(label: str) -> pd.Timestamp | None:
@@ -162,6 +163,9 @@ def main() -> None:
     unknown = sorted(set(df.station_id) - set(name_to_id.values()))
     if unknown:
         print("WARNING: stations missing from config/stations.csv:", unknown)
+
+    # Some exports start a few days early (see README); keep the study period only.
+    df = df[df.time_end >= PERIOD_START]
 
     # Drop the empty tail after each series' last real value (future hours in the current year).
     observed = df.value.notna() | (df.site_status.notna() & df.site_status.ne("missing"))

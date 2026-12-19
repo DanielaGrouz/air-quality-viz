@@ -3,8 +3,9 @@
    no browser time-zone or DST shift is applied. */
 "use strict";
 
-const STATION_COLORS = { "beer-sheva": "#1f77b4", arad: "#ff7f0e", kuseife: "#2ca02c", ketura: "#9467bd", "neot-hovav": "#8c564b" };
-const STATION_LABEL = { "beer-sheva": "Be'er Sheva", arad: "Arad", kuseife: "Kuseife", ketura: "Ketura", "neot-hovav": "Neot Hovav" };
+const STATION_COLORS = { "beer-sheva": "#1f77b4", arad: "#ff7f0e", kuseife: "#2ca02c", ketura: "#9467bd", "neot-hovav": "#8c564b", ashdod: "#e377c2", ashkelon: "#17becf" };
+const STATION_LABEL = { "beer-sheva": "Be'er Sheva", arad: "Arad", kuseife: "Kuseife", ketura: "Ketura", "neot-hovav": "Neot Hovav", ashdod: "Ashdod", ashkelon: "Ashkelon" };
+const TEMP_STATIONS = () => META.stations.filter(s => s.pollutants.includes("Temp")).map(s => STATION_LABEL[s.id]);
 const TYPE_COLORS = ["#bdbdbd", "#6baed6", "#fd8d3c", "#a63603", "#756bb1", "#31a354"];
 const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_samples: "too few samples", invalid: "invalid",
   down: "instrument down", missing: "no data", negative: "negative value (removed)", calm: "calm wind" };
@@ -14,7 +15,7 @@ const fmtISO = d3.utcFormat("%Y-%m-%d");
 const parseISO = d3.utcParse("%Y-%m-%d");
 
 const S = {               // application state (mirrored in the URL hash)
-  pol: "NO2", station: "beer-sheva", compare: ["beer-sheva", "arad", "ketura"], range: null,
+  pol: "NO2", station: "beer-sheva", compare: ["beer-sheva", "ashdod", "arad", "ketura"], range: null,
   k: 4, mode: "conc", day: null, type: null, showCal: false,
 };
 let META, DAILY;          // loaded once
@@ -458,8 +459,13 @@ async function drawProfiles() {
 async function drawWeather() {
   const svg = d3.select("#weather"), W = svg.node().clientWidth, H = 300, M = { l: 50, r: 70, t: 18, b: 34 };
   svg.attr("height", H).selectAll("*").remove();
-  const st = hasPol(S.station, "Temp") ? S.station : META.stations.find(s => s.pollutants.includes("Temp") && s.pollutants.includes(S.pol))?.id;
-  if (!st) { d3.select("#wx-note").text(""); svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle").attr("fill", "#6b6b70").text(`Temperature is measured only at Be'er Sheva, which has no ${S.pol}.`); return; }
+  const st = hasPol(S.station, "Temp") ? S.station : null;
+  if (!st) {
+    d3.select("#wx-note").text(`Temperature is measured only at ${TEMP_STATIONS().join(", ")}. Make one of them the focus station (◎) to see this view.`);
+    svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle").attr("fill", "#64748b").attr("font-size", 13)
+      .text(`${STATION_LABEL[S.station]} has no temperature sensor.`);
+    return;
+  }
   const [a, b] = curRange();
   const hp = await getJSON(hourlyURL(st, S.pol)), ht = await getJSON(hourlyURL(st, "Temp"));
   const P = sliceHourly(hp, +a, +b), T = sliceHourly(ht, +a, +b);
@@ -486,7 +492,7 @@ async function drawWeather() {
   const lg = svg.append("g").attr("transform", `translate(${W - M.r + 14},${M.t + 10})`);
   [1, Math.round(Math.sqrt(cmax)), cmax].forEach((c, i) => { lg.append("rect").attr("y", i * 16).attr("width", 12).attr("height", 12).attr("fill", col(c)).attr("stroke", "#ccc"); lg.append("text").attr("x", 16).attr("y", i * 16 + 10).text(c + " h"); });
   const r = pearson(pts.map(d => d.t), pts.map(d => d.v));
-  d3.select("#wx-note").text((st !== S.station ? `Temperature is measured only at Be'er Sheva, so this view shows Be'er Sheva, not ${STATION_LABEL[S.station]}. ` : "") + `Each cell counts hours with that temperature and concentration (${STATION_LABEL[st]}, ${pts.length.toLocaleString()} hours in the period). Darker = more hours. Pearson r = ${r.toFixed(2)}: an association, not a cause.`);
+  d3.select("#wx-note").text(`Each cell counts hours with that temperature and concentration (${STATION_LABEL[st]}, ${pts.length.toLocaleString()} hours in the period). Darker = more hours. Pearson r = ${r.toFixed(2)}: an association, not a cause.`);
 }
 function pearson(a, b) {
   const ma = d3.mean(a), mb = d3.mean(b); let n = 0, da = 0, db = 0;

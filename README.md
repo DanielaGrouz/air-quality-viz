@@ -40,8 +40,10 @@ Notes on the export (site version of December 2026):
 - Values are given to one decimal. The December 2026 export truncates where the November 2026 export rounded,
   so the same hour can differ by 0.1 (1 for RH) between the two. We use the December files only.
 
-Stations in `data/raw` (2025-01-01 to 2026-12-15): Be'er Sheva (urban), Arad (town), Kuseife (town, PM only),
-Ketura (remote background), Neot Hovav central (industrial; PM only from 2026).
+Stations in `data/raw` (2025-01-01 to mid-December 2026): Be'er Sheva (urban), Arad (town), Kuseife (town, PM only),
+Ketura (remote background), Neot Hovav central (industrial; PM only from 2026), Ashdod light-industry area and
+Ashkelon Gan HaVradim (coastal cities, both with temperature). Exports that start a few days before 1 January are trimmed
+to the study period by `clean.py`.
 
 ## Running
 

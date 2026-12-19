@@ -1,6 +1,6 @@
 {
  "start": "2025-01-01",
- "end": "2026-12-15",
+ "end": "2026-12-19",
  "timezone": "UTC+2 all year",
  "flags": [
   "ok",
@@ -73,6 +73,34 @@
     "PM2.5",
     "SO2",
     "NOX"
+   ]
+  },
+  {
+   "id": "ashdod",
+   "name": "אשדוד, אזור תעשייה קלה",
+   "type": "urban-coastal",
+   "pollutants": [
+    "NO2",
+    "O3",
+    "PM2.5",
+    "SO2",
+    "NOX",
+    "Temp",
+    "RH"
+   ]
+  },
+  {
+   "id": "ashkelon",
+   "name": "אשקלון, גן הוורדים",
+   "type": "urban-coastal",
+   "pollutants": [
+    "NO2",
+    "O3",
+    "PM2.5",
+    "SO2",
+    "NOX",
+    "Temp",
+    "RH"
    ]
   }
  ],
