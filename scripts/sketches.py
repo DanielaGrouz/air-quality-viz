@@ -74,7 +74,7 @@ save(fig, "T1_cycles.png", f"T1  When is NO2 highest during the day? (Be'er Shev
 # ---------- T2: dust events (Locate / Identify -> outliers) ----------
 pm = d[(d.station_id == ST) & (d.pollutant == "PM10") & (d.date.dt.year == YEAR)].set_index("date")["mean"]
 pm = pm.reindex(pd.date_range(f"{YEAR}-01-01", f"{YEAR}-12-31"))
-THR = 130  # daily PM10 environmental value used for marking (µg/m³); to confirm against the regulations
+THR = 130  # daily PM10 environmental value used for marking (µg/m³)
 fig, ax = plt.subplots(2, 1, figsize=(15, 6.5), gridspec_kw={"height_ratios": [1.3, 1]})
 cal = pd.DataFrame({"v": pm.values, "dow": (pm.index.dayofweek + 1) % 7, "week": pm.index.isocalendar().week.values})
 cal.loc[(pm.index.month == 12) & (cal.week == 1), "week"] = 53

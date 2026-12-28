@@ -200,7 +200,7 @@ async function drawTimeline() {
   const thr = META.thresholds[S.pol];
   if (thr) {
     svg.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(thr)).attr("y2", y(thr)).attr("stroke", "#000").attr("stroke-dasharray", "4 3").attr("stroke-width", .8);
-    svg.append("text").attr("x", W - M.r).attr("y", y(thr) - 4).attr("text-anchor", "end").attr("fill", "#6b6b70").text(`daily value ${thr} (to confirm)`);
+    svg.append("text").attr("x", W - M.r).attr("y", y(thr) - 4).attr("text-anchor", "end").attr("fill", "#6b6b70").text(`daily value ${thr} (24h IL standard)`);
   }
   const byStation = d3.group(DAILY.filter(d => d.pollutant === S.pol && stations.includes(d.station_id)), d => d.station_id);
   const line = d3.line().defined(d => d.mean != null && d.mean > (isPM ? 0 : -1)).x(d => xTime(d.date)).y(d => y(d.mean));

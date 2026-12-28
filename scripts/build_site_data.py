@@ -24,7 +24,7 @@ OUT = ROOT / "site" / "data"
 FLAGS = ["ok", "calibration", "low_samples", "invalid", "down", "missing", "negative", "calm"]
 POLLUTANTS = ["NO2", "O3", "PM10", "PM2.5", "SO2", "NOX", "Temp", "RH"]
 CLUSTER_POLLUTANTS = ["NO2", "O3", "PM10", "PM2.5"]
-# Values used only to outline days in the calendar. To confirm against the Clean Air regulations.
+# Values used only to outline days in the calendar.
 DAILY_THRESHOLDS = {"PM10": 130, "PM2.5": 37.5}
 
 h = pd.read_csv(ROOT / "data/processed/hourly.csv", parse_dates=["time_start"])
