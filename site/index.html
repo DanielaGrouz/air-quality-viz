@@ -19,8 +19,8 @@
         <p class="lede">Hourly air-pollution measurements from the national monitoring network. Choose a pollutant, the stations and a period; every view below follows your choice.</p>
       </div>
       <div class="hero-actions">
-        <button id="copy" class="btn light" type="button" title="Copy a link that reopens exactly this view">Copy link to this view</button>
-        <button id="reset" class="btn ghost" type="button">Reset</button>
+        <button id="copy" class="btn light" type="button" data-tip="Copy a link that reopens exactly this view: pollutant, stations, focus station, period, and the selected day and day type.">Copy link to this view</button>
+        <button id="reset" class="btn ghost" type="button" data-tip="Clear the period selection (back to the full range), the selected day and the selected day type. Pollutant and stations stay as they are.">Reset</button>
       </div>
     </div>
     <div id="kpis" class="kpis"></div>
@@ -33,20 +33,26 @@
     <div id="pol" class="pills" role="radiogroup"></div>
   </div>
   <div class="sel-block grow">
-    <div class="sel-label">Stations <span class="hint">click to compare · ◎ = focus station for the detailed views</span></div>
+    <div class="sel-label">Stations <span class="hint">click to compare · <b class="focus-key">◎</b> = focus station for the Deep Dive</span></div>
     <div id="stations" class="chips"></div>
   </div>
   <div class="sel-block">
     <div class="sel-label">Options</div>
-    <label class="switch"><input type="checkbox" id="showCal"><span></span> Show calibration hours</label>
+    <label class="switch" data-tip="Daily hours when instruments run self-checks. Values may be unreliable and are excluded from averages unless toggled on."><input type="checkbox" id="showCal"><span></span> Show calibration hours</label>
   </div>
 </section>
 
 <main class="wrap grid">
+  <div class="zone-head wide" id="zone-compare">
+    <h2 class="zone-title">Compare Stations</h2>
+    <p class="zone-sub">Panels 1–2 show every selected station side by side.</p>
+  </div>
+
   <section class="panel wide" id="p-timeline">
     <div class="phead">
       <span class="badge">1</span>
-      <div><h2>Period</h2><p class="q">Daily mean of each selected station. Drag on the chart, move or resize the blue window, or pick a preset.</p></div>
+      <div><h2>Period</h2><p class="q">Daily mean of each selected station. The period you choose here applies to every panel.</p>
+        <p class="howto">Drag on the chart to select a range · drag or resize the blue window · double-click to reset · or pick a preset.</p></div>
     </div>
     <div class="period-bar">
       <div id="range-readout" class="readout"></div>
@@ -56,10 +62,25 @@
     <p class="note" id="tl-note"></p>
   </section>
 
-  <section class="panel wide" id="p-calendar">
+  <section class="panel wide" id="p-profiles">
     <div class="phead">
       <span class="badge">2</span>
-      <div><h2>Which days stood out? <span class="station-name"></span></h2><p class="q" id="cal-note"></p></div>
+      <div><h2>How do the stations differ?</h2><p class="q"><span class="term" data-tip="Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.">Median</span> (line) and <span class="term" data-tip="Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.">middle 50%</span> (band) of each hour of the day, in the selected period. Same scale in every card.</p>
+        <p class="howto">Hover for the hourly median and spread · click a station card to make it the focus station (◎) for the Deep Dive below.</p></div>
+    </div>
+    <div id="profiles"></div>
+  </section>
+
+  <div class="zone-head wide" id="zone-deep">
+    <h2 class="zone-title">Deep Dive: <span id="deep-station"></span></h2>
+    <p class="zone-sub" id="deep-sub"></p>
+  </div>
+
+  <section class="panel wide" id="p-calendar">
+    <div class="phead">
+      <span class="badge">3</span>
+      <div><h2>Which days stood out? <span class="station-name"></span></h2><p class="q" id="cal-note"></p>
+        <p class="howto">Hover a day for its values · click a day to highlight it in every view (click again to clear).</p></div>
       <div class="seg" id="calmode"><button data-mode="conc" class="on">Concentration</button><button data-mode="types">Day type</button></div>
     </div>
     <svg id="calendar"></svg>
@@ -68,33 +89,30 @@
 
   <section class="panel" id="p-heat">
     <div class="phead">
-      <span class="badge">3</span>
-      <div><h2>At what hours? <span class="station-name"></span></h2><p class="q" id="heat-note"></p></div>
+      <span class="badge">4</span>
+      <div><h2>At what hours? <span class="station-name"></span></h2><p class="q" id="heat-note"></p>
+        <p class="howto">Hover a cell for the hourly value and its status (valid / invalid) · click a column to select that day.</p></div>
     </div>
     <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
   </section>
 
   <section class="panel" id="p-types">
     <div class="phead">
-      <span class="badge">4</span>
-      <div><h2>What kinds of days are there? <span class="station-name"></span></h2><p class="q" id="types-note"></p></div>
+      <span class="badge">5</span>
+      <div><h2>What kinds of days are there? <span class="station-name"></span></h2><p class="q" id="types-note"></p>
+        <p class="howto">Click a type to find its days in the calendar (click again to clear) · change the number of types in the menu.</p></div>
       <label class="k">types <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
     </div>
     <div id="types"></div>
   </section>
 
-  <section class="panel" id="p-profiles">
-    <div class="phead">
-      <span class="badge">5</span>
-      <div><h2>How do the stations differ?</h2><p class="q">Median (line) and middle 50% (band) of each hour of the day, in the selected period. Same scale in every panel.</p></div>
-    </div>
-    <div id="profiles"></div>
-  </section>
-
-  <section class="panel" id="p-weather">
+  <section class="panel wide" id="p-weather">
     <div class="phead">
       <span class="badge">6</span>
-      <div><h2>Does it follow the temperature?</h2><p class="q" id="wx-note"></p></div>
+      <div><h2>Does it follow the temperature? <span class="station-name"></span></h2>
+        <p class="q">Temperature sensors exist only at <span id="temp-stations">Be'er Sheva, Ashdod, Ashkelon</span>.</p>
+        <p class="q" id="wx-note"></p>
+        <p class="howto">Hover a cell to see how many hours fall in it.</p></div>
     </div>
     <svg id="weather"></svg>
   </section>
@@ -102,11 +120,16 @@
   <details class="panel wide help">
     <summary>How to read and use this page</summary>
     <ul>
-      <li><b>Period:</b> every view shows only the period selected in panel 1. Double-click the chart to clear it.</li>
-      <li><b>Calendar:</b> one square per day of the focus station. Click a day to mark it in all views; the hour × day view and the day types then show that day.</li>
-      <li><b>Hour × day:</b> one column per day, one row per hour. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero.</li>
-      <li><b>Day types:</b> days whose 24-hour profiles look alike are grouped with k-means. The algorithm proposes groups; reading what they mean is up to you. A low silhouette means the types overlap.</li>
-      <li><b>Copy link:</b> stores the pollutant, stations, period, selected day and type, so a finding can be reopened exactly.</li>
+      <li><b>Two parts:</b> <i>Compare Stations</i> (panels 1–2) shows all selected stations together. <i>Deep Dive</i> (panels 3–6) shows only the focus station, marked ◎. Change the focus with ◎ in the bar at the top or by clicking a card in panel 2.</li>
+      <li><b>Top cards:</b> summarise the focus station only, for the selected pollutant and period.</li>
+      <li><b>Period (panel 1):</b> every view shows only the period selected in panel 1. Drag to select, double-click the chart to clear it, or use a preset.</li>
+      <li><b>Station profiles (panel 2):</b> the typical day at each selected station, on one shared scale. Click a card to make that station the focus.</li>
+      <li><b>Calendar (panel 3):</b> one square per day of the focus station. Click a day to mark it in all views; the hour × day view and the day types then show that day. Switch to "Day type" to colour days by their type from panel 5.</li>
+      <li><b>Hour × day (panel 4):</b> one column per day, one row per hour. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero.</li>
+      <li><b>Day types (panel 5):</b> days whose 24-hour profiles look alike are grouped with k-means. The short tag next to each type (level, peak time, season) is derived from its data. The algorithm proposes groups; reading what they mean is up to you. A low silhouette means the types overlap.</li>
+      <li><b>Temperature (panel 6):</b> available when the focus station is Be'er Sheva, Ashdod or Ashkelon.</li>
+      <li><b>Hover</b> any dotted term, ⓘ icon, pollutant, station type or button for a short explanation.</li>
+      <li><b>Copy link:</b> stores the pollutant, stations, focus station, period, selected day and type, so a finding can be reopened exactly.</li>
     </ul>
   </details>
 </main>
