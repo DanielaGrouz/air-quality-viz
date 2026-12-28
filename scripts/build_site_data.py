@@ -59,6 +59,9 @@ for st in stations.itertuples():
         ok = hs[(hs.pollutant == p) & (hs.flag == "ok")].copy()
         ok["hour"] = ok.time_start.dt.hour
         m = ok.pivot_table(index="date", columns="hour", values="value")
+        # keep all 24 hour columns: fixed calibration hours are never "ok", and dropping their column
+        # would shift every later hour one place to the left in the profiles
+        m = m.reindex(columns=range(24))
         m = m[m.notna().sum(axis=1) >= 20].interpolate(axis=1, limit_direction="both")
         if len(m) < 60:
             continue
