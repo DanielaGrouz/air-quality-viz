@@ -52,7 +52,8 @@
     <div class="phead">
       <span class="badge">1</span>
       <div><h2>Period</h2><p class="q">Daily mean of each selected station. The period you choose here applies to every panel.</p>
-        <p class="howto">Drag on the chart to select a range · drag or resize the blue window · double-click to reset · or pick a preset.</p></div>
+        <p class="howto">Hover to read every station's value on that day · drag across the rows to select a range · drag or resize the blue window · double-click to reset · or pick a preset.</p></div>
+      <div class="seg scale" data-key="scTl" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
     </div>
     <div class="period-bar">
       <div id="range-readout" class="readout"></div>
@@ -87,21 +88,26 @@
     <div id="cal-legend" class="legend-row"></div>
   </section>
 
-  <section class="panel" id="p-heat">
+  <section class="panel wide" id="p-heat">
     <div class="phead">
       <span class="badge">4</span>
       <div><h2>At what hours? <span class="station-name"></span></h2><p class="q" id="heat-note"></p>
-        <p class="howto">Hover a cell for the hourly value and its status (valid / invalid) · click a column to select that day.</p></div>
+        <p class="howto">Hover a cell for the hourly value and its status (valid / invalid); its hour row and day column light up · click a column to select that day.</p></div>
+      <div class="seg scale" data-key="scHeat" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
     </div>
     <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
   </section>
 
-  <section class="panel" id="p-types">
+  <section class="panel wide" id="p-types">
     <div class="phead">
       <span class="badge">5</span>
       <div><h2>What kinds of days are there? <span class="station-name"></span></h2><p class="q" id="types-note"></p>
         <p class="howto">Click a type to find its days in the calendar (click again to clear) · change the number of types in the menu.</p></div>
-      <label class="k">types <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+      <div class="ctrls">
+        <label class="k">Groups (k) <span class="info" data-tip="The number of groups (day types) the k-means algorithm splits the days into. It does not filter the data." tabindex="0">ⓘ</span>
+          <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+        <div class="seg scale" data-key="scTypes" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
+      </div>
     </div>
     <div id="types"></div>
   </section>
@@ -110,11 +116,12 @@
     <div class="phead">
       <span class="badge">6</span>
       <div><h2>Does it follow the temperature? <span class="station-name"></span></h2>
-        <p class="q">Temperature sensors exist only at <span id="temp-stations">Be'er Sheva, Ashdod, Ashkelon</span>.</p>
+        <p class="q">Each cell counts the hours with that temperature and concentration; darker = more hours. Temperature sensors exist only at <span id="temp-stations">Be'er Sheva, Ashdod, Ashkelon</span>.</p>
         <p class="q" id="wx-note"></p>
         <p class="howto">Hover a cell to see how many hours fall in it.</p></div>
+      <div class="seg scale" data-key="scWx" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
     </div>
-    <svg id="weather"></svg>
+    <div class="wx-layout"><div class="wx-plot"><svg id="weather"></svg></div><aside id="wx-info" class="wx-info"></aside></div>
   </section>
 
   <details class="panel wide help">
@@ -122,14 +129,15 @@
     <ul>
       <li><b>Two parts:</b> <i>Compare Stations</i> (panels 1–2) shows all selected stations together. <i>Deep Dive</i> (panels 3–6) shows only the focus station, marked ◎. Change the focus with ◎ in the bar at the top or by clicking a card in panel 2.</li>
       <li><b>Top cards:</b> summarise the focus station only, for the selected pollutant and period.</li>
-      <li><b>Period (panel 1):</b> every view shows only the period selected in panel 1. Drag to select, double-click the chart to clear it, or use a preset.</li>
-      <li><b>Station profiles (panel 2):</b> the typical day at each selected station, on one shared scale. Click a card to make that station the focus.</li>
-      <li><b>Calendar (panel 3):</b> one square per day of the focus station. Click a day to mark it in all views; the hour × day view and the day types then show that day. Switch to "Day type" to colour days by their type from panel 5.</li>
-      <li><b>Hour × day (panel 4):</b> one column per day, one row per hour. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero.</li>
-      <li><b>Day types (panel 5):</b> days whose 24-hour profiles look alike are grouped with k-means. The short tag next to each type (level, peak time, season) is derived from its data. The algorithm proposes groups; reading what they mean is up to you. A low silhouette means the types overlap.</li>
-      <li><b>Temperature (panel 6):</b> available when the focus station is Be'er Sheva, Ashdod or Ashkelon.</li>
+      <li><b>Period (panel 1):</b> one compact row per selected station, all on the same time axis and y-scale. A broken line on a light grey background means no valid daily mean. Hover to see every station's value for that day next to its name; drag across the rows to select a period (it applies to every panel), double-click to clear it, or use a preset.</li>
+      <li><b>Linear | Log:</b> panels 1, 4, 5 and 6 have their own switch (Linear by default). Log keeps both ordinary values and extreme dust or SO2 hours readable; it handles zero values safely.</li>
+      <li><b>Station profiles (panel 2):</b> the typical day at each selected station, on one shared scale with light guide lines. Click a card to make that station the focus.</li>
+      <li><b>Calendar (panel 3):</b> one square per day of the focus station. Click a day to mark it in all views. In "Day type" mode the colour goes from cool (low types) to warm and dark (high types); white squares with a thin grey border were not classified (too few valid hours), as in "Concentration" mode.</li>
+      <li><b>Hour × day (panel 4):</b> one column per day, one row per hour, with guide lines at 06:00, 12:00 and 18:00. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero. Hovering lights up the hour row and the day column.</li>
+      <li><b>Day types (panel 5):</b> "Groups (k)" sets how many groups k-means makes; it does not filter the data. Days whose 24-hour profiles look alike are grouped; the tag on each card (level, peak time, season, Fri/Sat share) is derived from its data and is different for every group. Reading what the groups mean is up to you; a low silhouette means they overlap.</li>
+      <li><b>Temperature (panel 6):</b> available when the focus station is Be'er Sheva, Ashdod or Ashkelon. In Linear mode the rare highest values are grouped in the top row, marked with "+"; switch to Log to spread them out.</li>
       <li><b>Hover</b> any dotted term, ⓘ icon, pollutant, station type or button for a short explanation.</li>
-      <li><b>Copy link:</b> stores the pollutant, stations, focus station, period, selected day and type, so a finding can be reopened exactly.</li>
+      <li><b>Copy link:</b> stores the pollutant, stations, focus station, period, selected day and type and the Linear/Log choices, so a finding can be reopened exactly.</li>
     </ul>
   </details>
 </main>
