@@ -1,4 +1,4 @@
-/* Air-quality time patterns — interactive views.
+/* Air-quality time patterns - interactive views.
    All times are the site's labels (UTC+2 all year). They are handled as UTC in the code so that
    no browser time-zone or DST shift is applied. */
 "use strict";
@@ -17,27 +17,27 @@ const byGeo = (p, q) => geoRank(p) - geoRank(q);
 const TYPE_POLS = ["NO2", "O3", "PM10", "PM2.5"];         // day types are computed for these only
 // short explanations shown on hover (CSS tooltips via data-tip)
 const POL_TIP = {
-  NO2: "Nitrogen dioxide — mostly from traffic and fuel burning. Often rises in rush hours and calmer evening air.",
-  O3: "Ground-level ozone — formed when sunlight reacts with other pollutants. Typically peaks around midday and in summer.",
-  PM10: "Coarse particles (≤10 µm) — strongly driven by dust storms in southern Israel, plus traffic and construction.",
-  "PM2.5": "Fine particles (≤2.5 µm) — small enough to reach deeper into the lungs; linked to smoke, traffic, industry, and dust.",
-  SO2: "Sulfur dioxide — mainly linked to industry and heavy fuel burning. Often appears as short, sharp spikes.",
+  NO2: "Nitrogen dioxide - mostly from traffic and fuel burning. Often rises in rush hours and calmer evening air.",
+  O3: "Ground-level ozone - formed when sunlight reacts with other pollutants. Typically peaks around midday and in summer.",
+  PM10: "Coarse particles (≤10 µm) - strongly driven by dust storms in southern Israel, plus traffic and construction.",
+  "PM2.5": "Fine particles (≤2.5 µm) - small enough to reach deeper into the lungs; linked to smoke, traffic, industry, and dust.",
+  SO2: "Sulfur dioxide - mainly linked to industry and heavy fuel burning. Often appears as short, sharp spikes.",
 };
 const TYPE_TIP = {
-  background: "Away from cities and industry — serves as a baseline for regional pollution (such as desert dust).",
-  urban: "Inside a city — reflects everyday traffic and urban activity.",
-  "urban-coastal": "Coastal city — affected by sea breeze and humidity.",
-  industrial: "Near an industrial area — sensitive to local emissions and short spikes.",
-  town: "Smaller town setting — reflects local activity and regional conditions.",
+  background: "Away from cities and industry - serves as a baseline for regional pollution (such as desert dust).",
+  urban: "Inside a city - reflects everyday traffic and urban activity.",
+  "urban-coastal": "Coastal city - affected by sea breeze and humidity.",
+  industrial: "Near an industrial area - sensitive to local emissions and short spikes.",
+  town: "Smaller town setting - reflects local activity and regional conditions.",
 };
 const TIP = {
-  unit: "Micrograms per cubic meter of air — measures how concentrated the pollutant is.",
-  median: "Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.",
+  unit: "Micrograms per cubic meter of air - measures how concentrated the pollutant is.",
+  median: "Half the hours fall below the line and half above - less skewed by rare extreme spikes than an average.",
   log: "Equal steps up multiply the value instead of adding, so both ordinary values and rare extreme spikes stay visible.",
   pearson: "Ranges from -1 (opposite) to +1 (move together). 0 means no straight-line relationship.",
   noPol: "This station does not measure this pollutant.",
   focus: "Make this the focus station (◎) for the Deep Dive panels and the top cards.",
-  scale: p => `Each pollutant has its own scale and risk threshold — don't compare the same number across different pollutants.` +
+  scale: p => `Each pollutant has its own scale and risk threshold - don't compare the same number across different pollutants.` +
     (p === "PM10" ? " The dashed line is Israel's 24-hour ambient standard for PM10 (130 µg/m³); the health-based target value is 50."
       : p === "PM2.5" ? " The dashed line is Israel's 24-hour ambient standard for PM2.5 (37.5 µg/m³); the health-based target value is 25." : ""),
 };
@@ -787,7 +787,7 @@ async function drawWeather() {
   info.html(`<div class="wx-r"><span class="term" data-tip="${esc(TIP.pearson)}">Pearson r</span><b>${r.toFixed(2)}</b></div>` +
     `<p>${STATION_LABEL[st]} · ${S.pol} · ${pts.length.toLocaleString()} hours with both values in the period. An association, not a cause.</p>` +
     `<div class="wx-leg"><div class="lbl">Hours per cell</div>${legend}</div>` +
-    (clipped ? `<p class="wx-clip">Values above ${fmtV(cap)} ${unit(S.pol)} are grouped in the top row — switch to Log to see them spread out.</p>` : "") + sensors);
+    (clipped ? `<p class="wx-clip">Values above ${fmtV(cap)} ${unit(S.pol)} are grouped in the top row - switch to Log to see them spread out.</p>` : "") + sensors);
 }
 function pearson(a, b) {
   const ma = d3.mean(a), mb = d3.mean(b); let n = 0, da = 0, db = 0;

@@ -3,7 +3,7 @@
 Interactive visualization project, course 237.1.4962 (Visualization, Peter Bak, BGU).
 
 - **Website:** https://danielagrouz.github.io/air-quality-viz/
-- **Data source:** national air-monitoring network, Israel Ministry of Environmental Protection — https://air.sviva.gov.il
+- **Data source:** national air-monitoring network, Israel Ministry of Environmental Protection - https://air.sviva.gov.il
 
 ## Repository layout
 

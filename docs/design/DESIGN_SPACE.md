@@ -10,7 +10,7 @@ Colour is used where we need a dense overview of two dimensions at once and prec
 
 ---
 
-## T1 — When is a pollutant highest during the day? (Discover → cyclic trend)
+## T1 - When is a pollutant highest during the day? (Discover → cyclic trend)
 
 ![T1](T1_cycles.png)
 
@@ -29,7 +29,7 @@ C rejected: the cyclic structure is already expressed by the hour axis, and the 
 
 ---
 
-## T2 — When were dust events, how long and how severe? (Locate / Identify → outliers)
+## T2 - When were dust events, how long and how severe? (Locate / Identify → outliers)
 
 ![T2](T2_events.png)
 
@@ -46,7 +46,7 @@ in March–April and late in the year; the June 2025 data gap is visible as an e
 
 ---
 
-## T3 — How do stations differ? (Compare → similarity)
+## T3 - How do stations differ? (Compare → similarity)
 
 ![T3](T3_compare.png)
 
@@ -64,7 +64,7 @@ to see whether an event is regional or local. To check with the observed user wh
 
 ---
 
-## T4 — Is the pollutant related to weather? (Summarize → correlation)
+## T4 - Is the pollutant related to weather? (Summarize → correlation)
 
 ![T4](T4_weather.png)
 
@@ -81,7 +81,7 @@ night hours at the low end. This is association, not causation (both follow the 
 
 ---
 
-## T5 — Where are values missing, and why? (Locate → features: gaps)
+## T5 - Where are values missing, and why? (Locate → features: gaps)
 
 ![T5](T5_gaps.png)
 
@@ -98,7 +98,7 @@ never drawn as zero and lines are never connected across gaps.
 
 ---
 
-## T6 — Which kinds of days exist? (Derive + Summarize → features: patterns)
+## T6 - Which kinds of days exist? (Derive + Summarize → features: patterns)
 
 ![T6](T6_day_types.png)
 
