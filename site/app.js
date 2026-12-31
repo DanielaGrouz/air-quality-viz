@@ -285,7 +285,7 @@ function concScale(mode, max, range) {
 const LOG_TICKS = [0, 1, 3, 10, 30, 100, 300, 1000, 3000];
 /** Drop tick values that would sit closer than minPx to the previous one (keeps labels readable). */
 function thin(values, scale, minPx = 12) { const out = []; for (const v of values) if (!out.length || Math.abs(scale(v) - scale(out[out.length - 1])) >= minPx) out.push(v); return out; }
-/** Blue "Selected: ..." tag centred on x, kept between lo and hi (same style in panels 1 and 4). */
+/** Magenta "Selected: ..." tag centred on x, kept between lo and hi (same style in panels 1 and 4). */
 function dayTag(g, x, y, lo, hi) {
   const bg = g.append("rect").attr("rx", 4).attr("fill", SEL), tx = g.append("text").style("fill", "#fff").attr("font-weight", 600).attr("y", y)
     .style("font-size", "10.5px").text(`Selected: ${d3.utcFormat("%-d %b %Y")(parseISO(S.day))}`);
@@ -408,7 +408,7 @@ async function drawCalendar() {
   const typesOn = S.mode === "types" && kk, above = r => thr && r && r.mean > thr;
   let note = "";
   if (S.mode === "types" && !kk) note = "Day types are not available for this station and pollutant.";
-  else if (S.mode === "types") note = `Each day coloured by its day type (panel 5): cool colours = low types, warm and dark = high types. White with a thin grey border = too few valid hours to classify.`;
+  else if (S.mode === "types") note = `Each day coloured by its day type (panel 5): light green = low types, dark blue = high types. White with a thin grey border = too few valid hours to classify.`;
   else note = `One square per day. Colour = daily mean; faded squares are outside the selected period.`;
   d3.select("#cal-note").text(note);
   const lg = d3.select("#cal-legend").html("");
@@ -463,7 +463,7 @@ async function drawCalendar() {
       })
       .on("mouseleave", hideTip)
       .on("click", (ev, d) => { const key = fmtISO(d); S.day = S.day === key ? null : key; update(); });
-    // selected day: blue frame outside the square, with a thin white gap, so a black outline underneath stays visible
+    // selected day: magenta frame outside the square, with a thin white gap, so a black outline underneath stays visible
     const sd = S.day && days.find(d => fmtISO(d) === S.day);
     if (sd) {
       const sx = d3.utcSunday.count(d3.utcYear(sd), sd) * cell, sy = sd.getUTCDay() * cell, frame = (off, col, w) => g.append("rect").attr("class", "selday")
@@ -543,7 +543,7 @@ async function drawHeat() {
     const x = d3.scaleUtc().domain([a, b]).range([M.l, M.l + pw]);
     xAxis.call(d3.axisBottom(x).ticks(W / 90).tickFormat(fmtAxis));
     const d = S.day && parseISO(S.day);
-    // a hollow blue frame just outside the column with a thin white halo around it; thinner in long periods, so it hides less
+    // a hollow magenta frame just outside the column with a thin white halo around it; thinner in long periods, so it hides less
     if (d && d >= a && d < b) {
       const sg = axes.append("g").attr("class", "selday").style("pointer-events", "none"), bw = nCols > 180 ? 1.3 : 2.2, halo = nCols > 180 ? 1.2 : 1.8;
       const frame = (off, col, w) => sg.append("rect").attr("x", x(d) - off).attr("y", M.t - off).attr("width", cw + 2 * off).attr("height", ph + 2 * off)
@@ -659,13 +659,13 @@ async function drawTypes() {
   if (S.day) {
     const over = dayProfile && d3.max(dayProfile) > ymax;
     const row = box.append("div").attr("class", "note selnote").style("grid-column", "1/-1");
-    row.append("span").text(dayType != null ? `Selected day ${S.day} (dashed blue line) vs. its group (Type ${dayType + 1})` +
+    row.append("span").text(dayType != null ? `Selected day ${S.day} (dashed magenta line) vs. its group (Type ${dayType + 1})` +
       (over ? ` · cut at the top: it reaches ${d3.max(dayProfile).toFixed(0)} ${unit(S.pol)}` : "") : `Selected day ${S.day} was not classified (too few valid hours).`);
     row.append("button").attr("type", "button").attr("class", "clear").attr("aria-label", "Clear the selected day").text("Clear").on("click", () => { S.day = null; update(); });
   }
-  box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared ${isLog ? "log" : "linear"} y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level; colour gets warmer and darker with the level.`);
+  box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared ${isLog ? "log" : "linear"} y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level; colour goes from light green to dark blue with the level.`);
 }
-/** Low to high: cool to warm and light to dark at the same time, so a higher group never looks lighter than a lower one. */
+/** ColorBrewer YlGnBu without its palest yellow, light to dark, so a higher group never looks lighter than a lower one. */
 const TYPE_RAMP = ["#c7e9b4", "#7fcdbb", "#41b6c4", "#1d91c0", "#225ea8", "#0c2c84"];
 const TYPE_PICK = { 1: [5], 2: [0, 5], 3: [0, 3, 5], 4: [0, 2, 4, 5], 5: [0, 1, 3, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
 function typeColors(k) { return TYPE_PICK[k].map(i => TYPE_RAMP[i]); }

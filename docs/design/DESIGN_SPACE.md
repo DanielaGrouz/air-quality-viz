@@ -125,7 +125,7 @@ cluster separation, not in the tool. The user chooses pollutant and k; silhouett
 ## Decisions that apply to all views
 
 - Concentration: one sequential hue (light = low, dark = high), clipped at the 98th percentile and shown in the legend.
-- Stations: one fixed categorical colour each, the same in every view. Heatmaps show one station at a time.
+- Stations: one fixed categorical colour each, the same in every view (final palette: I Want Hue method, checked for deuteranopia and protanopia). Heatmaps show one station at a time.
 - Missing, flagged and zero are three different states with three different marks (empty, hollow/marked, normal colour).
 - Times are labelled as UTC+2 (the site's year-round winter time).
 
@@ -138,7 +138,7 @@ cluster separation, not in the tool. The user chooses pollutant and k; silhouett
 | T3 | A: small multiples with a shared scale (panel 2) and aligned rows (panel 1) | Horizon graphs (C) were not built. They fold part of the value from position to luminance and must be learned; aligned rows keep position on one scale |
 | T4 | B: binned density with r (panel 6) | The option of A for small selections was dropped. Panel 6 is available only where temperature is measured (Be'er Sheva, Ashdod, Ashkelon) |
 | T5 | B: gaps inside the heatmap (panel 4), and a broken line on a grey background in panel 1 | The availability strip (A) was built and then removed after the lecturer's feedback to reduce clutter and duplication. It also coloured each day by its worst hour, so one flagged hour coloured a whole day. Cost: panel 1 shows that a day is missing, but not why |
-| T6 | A + B: profile cards (panel 5) and the calendar by day type (panel 3) | As planned. Clusters are computed per station and pollutant; not available for SO2 |
+| T6 | A + B: profile cards (panel 5) and the calendar by day type (panel 3) | As planned. Clusters are computed per station and pollutant; not available for SO2. Types are ordered by level, so they use a sequential palette (ColorBrewer YlGnBu), cool so that it is not mistaken for the concentration scale |
 
 **What the rejected idioms could have solved.** Horizon graphs would use the low rows of panel 1 better. An availability strip would show the
 reason of a gap for all stations at once. Neither solves extreme hours that disappear in *By month*, because both are built on daily summaries;

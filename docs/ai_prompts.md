@@ -3,7 +3,7 @@
 Full text of the main prompts given to Claude (Anthropic), as documented in the working sessions. The prompts are in Hebrew, as written.
 The log of what each request produced, what was changed and how it was checked is in [`AI_LOG.md`](../AI_LOG.md).
 
-**Coverage.** The full text exists for the four rounds of 31 December 2026 (prompts 3-6). For the earlier work only short quotes were
+**Coverage.** The full text exists for the five rounds of 31 December 2026 (prompts 3-7). For the earlier work only short quotes were
 kept in the hand-off notes (prompts 1-2); the requests of each stage are summarised in `AI_LOG.md`. Nothing here was reconstructed from memory.
 
 ## Prompts from other tools (to be completed by the team)
@@ -218,7 +218,7 @@ kept in the hand-off notes (prompts 1-2); the requests of each stage are summari
 3. סכם לי בקצרה את השינויים שבוצעו (ואל תעדכן עדיין את הדו"ח).
 ~~~~
 
-## 6. Last site fixes and this version of the report, 31 December 2026 (full text)
+## 6. Last site fixes and report update, 31 December 2026 (full text)
 
 ~~~~text
 אני רוצה לסגור בסבב אחד את שני התיקונים הקטנים האחרונים באתר, ואז לעדכן את הדו"ח הסופי (בעברית), את צילומי המסך ואת התיעוד בריפו כך שיתאימו במלואם לגרסה העדכנית.
@@ -269,4 +269,36 @@ kept in the hand-off notes (prompts 1-2); the requests of each stage are summari
    - כל האיורים (כולל הפיצול של איור 4) חדים, קריאים וממוספרים בעקביות מול הטקסט.
    - כל קישורי ה־URL (טבלה 1, אפיזודות 3.1–3.5, נספח A) לחיצים ותקינים.
 3. סכם לי בקצרה מה בוצע, ציין אם צריך שאעשה `git push` לפני/אחרי, ותן רשימה קצרה של כל ה־`[TODO]` שנשארו לנו להשלים ידנית לפני ההגשה.
+~~~~
+
+## 7. New colours, 31 December 2026 (full text)
+
+~~~~text
+אני רוצה לבדוק שינוי צבעים בלבד באתר שבתיקייה `site/` לצורך תצוגה מקדימה.
+חשוב מאוד:
+- **אל תשנה שום לוגיקה, פריסה, טקסטים, טולטיפים, בדיקות, דו"ח, צילומי מסך או `AI_LOG.md`** — שנה **רק** את קודי הצבעים (HEX) של שלושת הפריטים שלמטה כדי שאוכל לראות קודם איך זה נראה בדפדפן.
+- אל תדחוף ל-GitHub.
+
+בצע רק את שלושת שינויי הצבעים האלה:
+
+### 1. פלטת `Day type` בפאנלים 3 ו־5 (כולל המקרא וכרטיסי ה-Type): **ColorBrewer `YlGnBu`**
+- החלף את צבעי הטיפוסים (`k = 2..6`, מהטיפוס הנמוך/בהיר ביותר עד הגבוה/כהה ביותר) ל־6 הצבעים הכהים יותר מתוך ColorBrewer `YlGnBu` (7-class בלי הצהוב החיוור ביותר `#ffffcc`, כדי ש־`Type 1` לא ייעלם על רקע לבן):
+  `#c7e9b4`, `#7fcdbb`, `#41b6c4`, `#1d91c0`, `#225ea8`, `#0c2c84`
+- דגום מתוכם מרווחים מאוזנים עבור `k = 2, 3, 4, 5` כך שהמונוטוניות ב־`L*` נשמרת בכל `k`.
+
+### 2. פלטת 7 התחנות (פאנלים 1–2, הבר העליון ומסגרת כרטיס המיקוד בכותרת): **סגנון I Want Hue לעיוורי צבעים**
+- הפק פלטה של **7 צבעים איכותניים מובחנים** בשיטת I Want Hue: חלוקת k-means במרחב CIELAB בטווח בהירות מוגבל **`L* = 35–65`** וכרומה בינונית–גבוהה (`C* ≈ 35–75`), תוך מיקסום המרחק התפיסתי המינימלי (ΔE2000) בין כל זוג צבעים גם בראייה רגילה וגם תחת סימולציית **Deuteranopia ו־Protanopia** (שקול ל־`Improve for the colorblind`).
+- ודא שאף תחנה לא מקבלת גוון מג׳נטה זהה לצבע היום הנבחר (`#c026d3`), ושכל תחנה שומרת על אותו צבע בדיוק בבר העליון, בכרטיס ה-FOCUS, בפאנל 1 ובפאנל 2 (כולל מילוי הרצועה השקוף בפאנל 2).
+
+### 3. צבע "היום הנבחר" בכל התצוגות: **מג׳נטה `#c026d3`**
+- החלף את הכחול (`#2563eb`) של **היום הנבחר בלבד** למג׳נטה **`#c026d3`** בכל ארבעת הפאנלים (ושמור על שאר פקדי ה-UI וחלון ה-brush של פאנל 1 בכחול הקיים):
+  - **פאנל 1 (`Period`):** הקו האנכי + תגית התאריך `Selected: ...`.
+  - **פאנל 3 (`Calendar`):** המסגרת החיצונית (עם ה-`outline-offset` הלבן הקיים) + פריט `selected day` במקרא.
+  - **פאנל 4 (`At what hours?`, `By day`):** מסגרת העמודה (עם ההילה הלבנה הקיימת) + תגית התאריך `Selected: ...` + פריט `selected day` במקרא.
+  - **פאנל 5 (`Day types`):** הקו המקווקו של היום הנבחר.
+
+### פלט קצר לבדיקה שלי
+בסוף הצג לי טבלה קצרה עם:
+1. קודי ה-HEX שנבחרו ל־`YlGnBu` (`k=6`), ערכי `L*` שלהם וטווח ΔE2000 בין צעדים סמוכים.
+2. קודי ה-HEX של 7 התחנות, ערכי `L*` שלהן, והזוג הקרוב ביותר (ΔE2000) בראייה רגילה ותחת Deuteranopia / Protanopia.
 ~~~~
