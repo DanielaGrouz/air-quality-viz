@@ -15,10 +15,11 @@ Interactive visualization project, course 237.1.4962 (Visualization, Peter Bak, 
 | `scripts/clean.py` | Turns the raw exports into the processed tables |
 | `data/processed/` | `hourly.csv`, `daily.csv`, `quality_report.md` (generated, do not edit by hand) |
 | `scripts/sketches.py` | Design-space sketches (stage 2) drawn from the processed data |
-| `docs/design/` | `DESIGN_SPACE.md` and the sketch images: 2–3 alternative idioms per task with the reasoning |
+| `docs/design/` | `DESIGN_SPACE.md` and the sketch images: 2-3 alternative idioms per task with the reasoning, and the final decisions |
 | `scripts/build_site_data.py` | Builds the small data files the website loads, including the k-means day types |
 | `site/` | The website: `index.html`, `app.js`, `style.css`, D3 v7 in `site/lib/`, data in `site/data/` |
-| `docs/report/` | Report draft (Word and PDF); open items are marked `[TODO]` |
+| `docs/report/` | Final report in Hebrew, `report_final.docx` and `.pdf` (open items are marked `[TODO]`), and the earlier `report_draft` |
+| `docs/ai_prompts.md` | Full text of the main AI prompts |
 | `tests/scale_test.py` | Scalability test: times the website on the real data and on a synthetic copy with 10× the stations (needs Playwright, see the file header) |
 | `AI_LOG.md` | AI use documentation required by the course |
 
@@ -59,13 +60,29 @@ python scripts/build_site_data.py   # writes site/data/ (daily table, hourly ser
 python -m http.server 8000 -d site  # then open http://localhost:8000
 ```
 
+`python tests/scale_test.py` repeats the scalability test (needs `pip install playwright` and `playwright install chromium`).
+
 GitHub Pages: Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/ (root)`.
 The root `index.html` forwards to `site/`, so the address is `https://danielagrouz.github.io/air-quality-viz/`.
 
+## Links to a view
+
+The site keeps its whole state in the URL hash, and **Copy link to this view** copies it. Example:
+`site/#pol=O3&st=ashdod&cmp=beer-sheva,ashdod,ashkelon&from=2025-06-01&to=2025-08-31`
+
+| Parameter | Meaning |
+|---|---|
+| `pol`, `st`, `cmp` | pollutant, focus station, compared stations |
+| `from`, `to`, `day` | period and selected day |
+| `k`, `type`, `mode=types` | number of day types, highlighted type, calendar coloured by day type |
+| `heat=day`, `cal` | heatmap by day, calibration hours |
+| `tl`, `ty`, `wx` = `log` | log scale in panels 1, 5 and 6 |
+
 ## Data conventions
 
-- Times are **hour-ending** labels in **UTC+2 all year** (the site does not switch to summer time).
-  `time_start` = `time_end` − 1 hour; `date` is the date of `time_start`.
-- `flag`: `ok`, `missing` (NoData), `calibration` (fixed daily calibration hour), `negative` (PM below zero).
+- The raw exports label each hour by its **end**, in **UTC+2 all year** (the source site does not switch to summer time).
+  `time_start` = `time_end` − 1 hour; `date` is the date of `time_start`. The website and the report label hours by their **start** (`time_start`).
+- `flag`: `ok`, `missing` (NoData), `invalid` (InVld), `low_samples` (<Samp), `down` (Down),
+  `calibration` (Calib, or a fixed daily calibration hour), `calm` (calm wind), `negative` (PM below zero).
   Only `ok` values enter daily means.
 - A daily mean needs at least 18 valid hours (75%), the same rule the site uses.

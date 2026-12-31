@@ -38,8 +38,8 @@ const TIP = {
   noPol: "This station does not measure this pollutant.",
   focus: "Make this the focus station (◎) for the Deep Dive panels and the top cards.",
   scale: p => `Each pollutant has its own scale and risk threshold - don't compare the same number across different pollutants.` +
-    (p === "PM10" ? " The dashed line is Israel's 24-hour ambient standard for PM10 (130 µg/m³); the health-based target value is 50."
-      : p === "PM2.5" ? " The dashed line is Israel's 24-hour ambient standard for PM2.5 (37.5 µg/m³); the health-based target value is 25." : ""),
+    (p === "PM10" ? " The dashed line is Israel's 24-hour ambient standard for PM10 (130 µg/m³); the health-based target value is 45."
+      : p === "PM2.5" ? " The dashed line is Israel's 24-hour ambient standard for PM2.5 (37.5 µg/m³); the health-based target value is 15." : ""),
 };
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const info = t => `<span class="info" data-tip="${esc(t)}" tabindex="0">ⓘ</span>`;
@@ -227,6 +227,10 @@ function syncControls() {
   d3.select("#k").property("disabled", noTypes);
   d3.selectAll("#p-types .seg.scale button").property("disabled", noTypes);
   d3.select("#types-howto").style("display", noTypes ? "none" : null);
+  // the same in panel 6 when the focus station has no temperature sensor
+  const noTemp = !hasPol(S.station, "Temp");
+  d3.selectAll("#p-weather .seg.scale button").property("disabled", noTemp);
+  d3.select("#wx-howto").style("display", noTemp ? "none" : null);
   d3.selectAll("#heatmode button").classed("on", function () { return this.dataset.heat === S.heat; });
   d3.selectAll(".seg.scale").each(function () { const key = this.dataset.key; d3.select(this).selectAll("button").classed("on", function () { return this.dataset.v === S[key]; }); });
   d3.selectAll(".station-name").text(`· ${STATION_LABEL[S.station]} · ${S.pol}`);

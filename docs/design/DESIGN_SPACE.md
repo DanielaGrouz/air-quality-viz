@@ -1,5 +1,8 @@
 # Design space exploration (stage 2)
 
+> **Status.** The task sections below are the exploration of mid-December 2026 (five stations, data of 2025) and are kept as they were argued then.
+> The site has since changed: seven stations, and other choices for T3 and T5. See [Final decisions](#final-decisions-31-december-2026).
+
 For each analytical task we drew 2–3 meaningfully different idioms from the **real data** (`scripts/sketches.py`).
 The sketches are static prototypes for comparison, not the final interactive views.
 Choices are argued with **expressiveness** (does the encoding show exactly the data's structure, no more?) and
@@ -126,8 +129,23 @@ cluster separation, not in the tool. The user chooses pollutant and k; silhouett
 - Missing, flagged and zero are three different states with three different marks (empty, hollow/marked, normal colour).
 - Times are labelled as UTC+2 (the site's year-round winter time).
 
-## Open questions for the next steps
+## Final decisions (31 December 2026)
 
-- Confirm the daily PM10 environmental value used as threshold (T2).
-- Test whether the target user understands horizon graphs (T3) during the observed session.
-- Decide whether the clustering is computed per station or on all stations together (T6).
+| Task | In the site | Change from the preliminary choice, and why |
+|---|---|---|
+| T1 | A: hour × time heatmap (panel 4), by month (default) or by day | *By month* was added so that two years fit in one view. B (a profile per season) became the profile per station in panel 2 for any chosen period |
+| T2 | A: calendar with an outline above the standard (panel 3), with a timeline and a dashed standard line (panel 1) | The timeline moved from overlaid lines to one aligned row per station: overlaid peaks hid each other |
+| T3 | A: small multiples with a shared scale (panel 2) and aligned rows (panel 1) | Horizon graphs (C) were not built. They fold part of the value from position to luminance and must be learned; aligned rows keep position on one scale |
+| T4 | B: binned density with r (panel 6) | The option of A for small selections was dropped. Panel 6 is available only where temperature is measured (Be'er Sheva, Ashdod, Ashkelon) |
+| T5 | B: gaps inside the heatmap (panel 4), and a broken line on a grey background in panel 1 | The availability strip (A) was built and then removed after the lecturer's feedback to reduce clutter and duplication. It also coloured each day by its worst hour, so one flagged hour coloured a whole day. Cost: panel 1 shows that a day is missing, but not why |
+| T6 | A + B: profile cards (panel 5) and the calendar by day type (panel 3) | As planned. Clusters are computed per station and pollutant; not available for SO2 |
+
+**What the rejected idioms could have solved.** Horizon graphs would use the low rows of panel 1 better. An availability strip would show the
+reason of a gap for all stations at once. Neither solves extreme hours that disappear in *By month*, because both are built on daily summaries;
+a mark on months that contain an extreme hour is the more promising fix.
+
+## Open questions and how they were closed
+
+- Confirm the daily PM10 environmental value used as threshold (T2). **Closed:** 130 µg/m³ for PM10 and 37.5 µg/m³ for PM2.5, daily environmental values.
+- Test whether the target user understands horizon graphs (T3) during the observed session. **Dropped:** horizon graphs are not in the site.
+- Decide whether the clustering is computed per station or on all stations together (T6). **Closed:** per station and pollutant.
