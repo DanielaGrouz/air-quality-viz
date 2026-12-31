@@ -16,7 +16,7 @@
       <div>
         <p class="kicker">Southern Israel: Negev, Arava and the southern coast · 7 monitoring stations · Jan 2025 – Dec 2026</p>
         <h1>When is the air worst, and why?</h1>
-        <p class="lede">Hourly air-pollution measurements from the national monitoring network. Choose a pollutant, the stations and a period; every view below follows your choice.</p>
+        <p class="lede">Hourly air-pollution measurements from the national monitoring network. Choose a pollutant, stations and period to compare stations or explore one focus station.</p>
       </div>
       <div class="hero-actions">
         <button id="copy" class="btn light" type="button" data-tip="Copy a link that reopens exactly this view: pollutant, stations, focus station, period, and the selected day and day type.">Copy link to this view</button>
@@ -38,7 +38,7 @@
   </div>
   <div class="sel-block">
     <div class="sel-label">Options</div>
-    <label class="switch" data-tip="Daily hours when instruments run self-checks. Values may be unreliable and are excluded from averages unless toggled on."><input type="checkbox" id="showCal"><span></span> Show calibration hours</label>
+    <label class="switch" id="calSwitch" data-tip="Daily hours when instruments run self-checks. Values may be unreliable and are excluded from averages unless toggled on."><input type="checkbox" id="showCal"><span></span> Show calibration hours <small id="calNote"></small></label>
   </div>
 </section>
 
@@ -66,7 +66,7 @@
   <section class="panel wide" id="p-profiles">
     <div class="phead">
       <span class="badge">2</span>
-      <div><h2>How do the stations differ?</h2><p class="q"><span class="term" data-tip="Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.">Median</span> (line) and <span class="term" data-tip="Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.">middle 50%</span> (band) of each hour of the day, in the selected period. Same scale in every card.</p>
+      <div><h2>How do the stations differ?</h2><p class="q"><span class="term" data-tip="Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.">Median</span> (line) and <span class="term" data-tip="The middle half of the hours: a quarter of them are below the band and a quarter are above it. A wide band means the values vary a lot.">middle 50%</span> (band) in µg/m³ for each hour of the day, in the selected period. Same scale in every card; ordered west to south-east.</p>
         <p class="howto">Hover for the hourly median and spread · click a station card to make it the focus station (◎) for the Deep Dive below.</p></div>
     </div>
     <div id="profiles"></div>
@@ -92,8 +92,8 @@
     <div class="phead">
       <span class="badge">4</span>
       <div><h2>At what hours? <span class="station-name"></span></h2><p class="q" id="heat-note"></p>
-        <p class="howto">Hover a cell for the hourly value and its status (valid / invalid); its hour row and day column light up · click a column to select that day.</p></div>
-      <div class="seg scale" data-key="scHeat" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
+        <p class="howto" id="heat-howto"></p></div>
+      <div class="seg" id="heatmode" role="radiogroup" aria-label="Columns"><button data-heat="month" class="on" type="button">By month</button><button data-heat="day" type="button">By day</button></div>
     </div>
     <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
   </section>
@@ -116,7 +116,7 @@
     <div class="phead">
       <span class="badge">6</span>
       <div><h2>Does it follow the temperature? <span class="station-name"></span></h2>
-        <p class="q">Each cell counts the hours with that temperature and concentration; darker = more hours. Temperature sensors exist only at <span id="temp-stations">Be'er Sheva, Ashdod, Ashkelon</span>.</p>
+        <p class="q">Each cell counts the hours with that temperature and concentration; darker = more hours.</p>
         <p class="q" id="wx-note"></p>
         <p class="howto">Hover a cell to see how many hours fall in it.</p></div>
       <div class="seg scale" data-key="scWx" role="radiogroup" aria-label="Scale"><button data-v="lin" class="on" type="button">Linear</button><button data-v="log" type="button">Log</button></div>
@@ -127,17 +127,11 @@
   <details class="panel wide help">
     <summary>How to read and use this page</summary>
     <ul>
-      <li><b>Two parts:</b> <i>Compare Stations</i> (panels 1–2) shows all selected stations together. <i>Deep Dive</i> (panels 3–6) shows only the focus station, marked ◎. Change the focus with ◎ in the bar at the top or by clicking a card in panel 2.</li>
-      <li><b>Top cards:</b> summarise the focus station only, for the selected pollutant and period.</li>
-      <li><b>Period (panel 1):</b> one compact row per selected station, all on the same time axis and y-scale. A broken line on a light grey background means no valid daily mean. Hover to see every station's value for that day next to its name; drag across the rows to select a period (it applies to every panel), double-click to clear it, or use a preset.</li>
-      <li><b>Linear | Log:</b> panels 1, 4, 5 and 6 have their own switch (Linear by default). Log keeps both ordinary values and extreme dust or SO2 hours readable; it handles zero values safely.</li>
-      <li><b>Station profiles (panel 2):</b> the typical day at each selected station, on one shared scale with light guide lines. Click a card to make that station the focus.</li>
-      <li><b>Calendar (panel 3):</b> one square per day of the focus station. Click a day to mark it in all views. In "Day type" mode the colour goes from cool (low types) to warm and dark (high types); white squares with a thin grey border were not classified (too few valid hours), as in "Concentration" mode.</li>
-      <li><b>Hour × day (panel 4):</b> one column per day, one row per hour, with guide lines at 06:00, 12:00 and 18:00. Light blue = daily instrument calibration (excluded unless shown), grey = invalid or instrument down, white = no data. Missing values are never drawn as zero. Hovering lights up the hour row and the day column.</li>
-      <li><b>Day types (panel 5):</b> "Groups (k)" sets how many groups k-means makes; it does not filter the data. Days whose 24-hour profiles look alike are grouped; the tag on each card (level, peak time, season, Fri/Sat share) is derived from its data and is different for every group. Reading what the groups mean is up to you; a low silhouette means they overlap.</li>
-      <li><b>Temperature (panel 6):</b> available when the focus station is Be'er Sheva, Ashdod or Ashkelon. In Linear mode the rare highest values are grouped in the top row, marked with "+"; switch to Log to spread them out.</li>
-      <li><b>Hover</b> any dotted term, ⓘ icon, pollutant, station type or button for a short explanation.</li>
-      <li><b>Copy link:</b> stores the pollutant, stations, focus station, period, selected day and type and the Linear/Log choices, so a finding can be reopened exactly.</li>
+      <li><b>Page structure:</b> panels 1–2 compare stations; panels 3–6 look at one focus station (◎).</li>
+      <li><b>Shared selection:</b> the period (panel 1) and the selected day (blue) apply to every relevant view.</li>
+      <li><b>Switches:</b> Linear | Log in panels 1, 5 and 6; By month | By day in panel 4.</li>
+      <li><b>Data reliability:</b> missing or invalid values are never drawn as zero; a daily mean needs at least 18 valid hours; all times are UTC+2.</li>
+      <li><b>Links and explanations:</b> Copy link restores the full state of the page; hover a dotted term or ⓘ for a short explanation.</li>
     </ul>
   </details>
 </main>

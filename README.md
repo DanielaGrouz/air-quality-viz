@@ -2,7 +2,7 @@
 
 Interactive visualization project, course 237.1.4962 (Visualization, Peter Bak, BGU).
 
-- **Website:** _(GitHub Pages link, after the first deploy)_
+- **Website:** https://danielagrouz.github.io/air-quality-viz/
 - **Data source:** national air-monitoring network, Israel Ministry of Environmental Protection — https://air.sviva.gov.il
 
 ## Repository layout
@@ -18,6 +18,8 @@ Interactive visualization project, course 237.1.4962 (Visualization, Peter Bak, 
 | `docs/design/` | `DESIGN_SPACE.md` and the sketch images: 2–3 alternative idioms per task with the reasoning |
 | `scripts/build_site_data.py` | Builds the small data files the website loads, including the k-means day types |
 | `site/` | The website: `index.html`, `app.js`, `style.css`, D3 v7 in `site/lib/`, data in `site/data/` |
+| `docs/report/` | Report draft (Word and PDF); open items are marked `[TODO]` |
+| `tests/scale_test.py` | Scalability test: times the website on the real data and on a synthetic copy with 10× the stations (needs Playwright, see the file header) |
 | `AI_LOG.md` | AI use documentation required by the course |
 
 ## Getting the raw data
@@ -41,7 +43,7 @@ Notes on the export (site version of December 2026):
   so the same hour can differ by 0.1 (1 for RH) between the two. We use the December files only.
 
 Stations in `data/raw` (2025-01-01 to mid-December 2026): Be'er Sheva (urban), Arad (town), Kuseife (town, PM only),
-Ketura (remote background), Neot Hovav central (industrial; PM only from 2026), Ashdod light-industry area and
+Ketura (remote background), Neot Hovav central (industrial; NO2 and SO2 for both years, but PM starts only on 4 March 2026), Ashdod light-industry area and
 Ashkelon Gan HaVradim (coastal cities, both with temperature). Exports that start a few days before 1 January are trimmed
 to the study period by `clean.py`.
 
@@ -58,7 +60,7 @@ python -m http.server 8000 -d site  # then open http://localhost:8000
 ```
 
 GitHub Pages: Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/ (root)`.
-The root `index.html` forwards to `site/`, so the address is `https://<user>.github.io/air-quality-viz/`.
+The root `index.html` forwards to `site/`, so the address is `https://danielagrouz.github.io/air-quality-viz/`.
 
 ## Data conventions
 

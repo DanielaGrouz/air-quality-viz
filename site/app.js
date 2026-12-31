@@ -9,6 +9,9 @@ const TEMP_STATIONS = () => META.stations.filter(s => s.pollutants.includes("Tem
 const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_samples: "too few samples", invalid: "invalid",
   down: "instrument down", missing: "no data", negative: "negative value (removed)", calm: "calm wind" };
 const DAY = 864e5, HOUR = 36e5;
+const SEL = "#2563eb";    // the selected day, in every view (black outlines are kept for days above the standard)
+// fixed geographic order for the station cards: southern coast, Be'er Sheva area, eastern Negev, Arava
+const GEO_ORDER = ["ashdod", "ashkelon", "beer-sheva", "neot-hovav", "kuseife", "arad", "ketura"];
 // short explanations shown on hover (CSS tooltips via data-tip)
 const POL_TIP = {
   NO2: "Nitrogen dioxide — mostly from traffic and fuel burning. Often rises in rush hours and calmer evening air.",
@@ -40,11 +43,14 @@ const info = t => `<span class="info" data-tip="${esc(t)}" tabindex="0">ⓘ</spa
 const fmtDate = d3.utcFormat("%a %d %b %Y");
 const fmtISO = d3.utcFormat("%Y-%m-%d");
 const parseISO = d3.utcParse("%Y-%m-%d");
+/** Short time-axis labels (Jan is shown as the year), so month names never run into each other. */
+const fmtAxis = d => d3.utcFormat(d.getUTCHours() ? "%H:00" : d.getUTCDate() !== 1 ? "%-d %b" : d.getUTCMonth() ? "%b" : "%Y")(d);
 
 const S = {               // application state (mirrored in the URL hash)
   pol: "NO2", station: "beer-sheva", compare: ["beer-sheva", "ashdod", "arad", "ketura"], range: null,
   k: 4, mode: "conc", day: null, type: null, showCal: false,
-  scTl: "lin", scHeat: "lin", scTypes: "lin", scWx: "lin",   // Linear | Log per panel (linear by default)
+  scTl: "lin", scTypes: "lin", scWx: "lin",   // Linear | Log per panel (linear by default)
+  heat: "month",          // panel 4: "month" (hour x month medians) or "day" (hour x day)
 };
 let META, DAILY;          // loaded once
 const cache = new Map();  // fetched json by url
@@ -107,6 +113,7 @@ function writeHash() {
   if (S.day) p.set("day", S.day);
   if (S.type != null) p.set("type", S.type);
   if (S.showCal) p.set("cal", "1");
+  if (S.heat === "day") p.set("heat", "day");
   for (const [k, q] of Object.entries(SCALE_KEYS)) if (S[k] === "log") p.set(q, "log");
   history.replaceState(null, "", "#" + p.toString());
 }
@@ -119,6 +126,7 @@ function readHash() {
   if (p.get("mode")) S.mode = p.get("mode");
   if (p.get("from") && p.get("to")) S.range = [parseISO(p.get("from")), new Date(parseISO(p.get("to")).getTime() + DAY)];
   S.day = p.get("day"); S.type = p.has("type") ? +p.get("type") : null; S.showCal = p.get("cal") === "1";
+  S.heat = p.get("heat") === "day" ? "day" : "month";
   for (const [k, q] of Object.entries(SCALE_KEYS)) S[k] = p.get(q) === "log" ? "log" : "lin";
 }
 
@@ -151,6 +159,7 @@ function buildControls() {
   d3.select("#showCal").on("change", e => { S.showCal = e.target.checked; update(); });
   d3.select("#k").on("change", e => { S.k = +e.target.value; S.type = null; update(); });
   d3.selectAll("#calmode button").on("click", function () { S.mode = this.dataset.mode; update(); });
+  d3.selectAll("#heatmode button").on("click", function () { S.heat = this.dataset.heat; update(); });
   d3.selectAll(".seg.scale").each(function () {
     const key = this.dataset.key;
     d3.select(this).selectAll("button").on("click", function () { S[key] = this.dataset.v; update(); })
@@ -205,16 +214,27 @@ function syncControls() {
   d3.select("#zone-deep").style("--c", STATION_COLORS[S.station]);
   d3.select("#deep-sub").text(`Panels 3–6 show only the focus station (${STATION_LABEL[S.station]}, ${stationMeta(S.station).type}) for ${S.pol}. ` +
     `Change it with ◎ in the bar above or by clicking a card in panel 2.`);
-  d3.select("#temp-stations").text(TEMP_STATIONS().join(", "));
-  d3.select("#showCal").property("checked", S.showCal);
   d3.select("#k").property("value", S.k);
   d3.selectAll("#calmode button").classed("on", function () { return this.dataset.mode === S.mode; });
+  d3.selectAll("#heatmode button").classed("on", function () { return this.dataset.heat === S.heat; });
   d3.selectAll(".seg.scale").each(function () { const key = this.dataset.key; d3.select(this).selectAll("button").classed("on", function () { return this.dataset.v === S[key]; }); });
   d3.selectAll(".station-name").text(`· ${STATION_LABEL[S.station]} · ${S.pol}`);
   const [a, b] = curRange(), nd = Math.round((b - a) / DAY);
   d3.select("#range-readout").html(`<span class="d">${d3.utcFormat("%-d %b %Y")(a)}</span><span class="arrow">→</span>` +
     `<span class="d">${d3.utcFormat("%-d %b %Y")(new Date(b - DAY))}</span><span class="n">${nd} days</span>`);
   d3.select("#presets").selectAll("button").classed("on", d => (d.r == null ? S.range == null : S.range && +S.range[0] === d.r[0] && +S.range[1] === d.r[1]));
+}
+
+/** The calibration switch only matters where the export kept values at calibration hours; otherwise it is disabled. */
+async function syncCalSwitch() {
+  const ids = [...new Set([S.station, ...S.compare])].filter(id => hasPol(id, S.pol)), cal = META.flags.indexOf("calibration");
+  const has = (h) => h && h.f.some((f, i) => f === cal && h.v[i] != null);
+  const any = (await Promise.all(ids.map(id => getJSON(hourlyURL(id, S.pol))))).some(has);
+  let elsewhere = false;
+  if (!any) elsewhere = (await Promise.all(META.stations.filter(s => s.pollutants.includes(S.pol)).map(s => getJSON(hourlyURL(s.id, S.pol))))).some(has);
+  d3.select("#showCal").property("disabled", !any).property("checked", any && S.showCal);
+  d3.select("#calSwitch").classed("disabled", !any);
+  d3.select("#calNote").text(any ? "" : `(none for ${S.pol}${elsewhere ? " at these stations" : ""})`);
 }
 
 // ---------------------------------------------------------------- KPIs for the current selection
@@ -225,15 +245,15 @@ async function drawKPIs() {
   const thr = META.thresholds[S.pol], top = d3.greatest(ok, r => r.v);
   const peakHour = d3.greatest(d3.rollups(ok, v => d3.median(v, r => r.v), r => new Date(r.t).getUTCHours()), d => d[1]);
   const k = [
-    { tag: "FOCUS:", v: STATION_LABEL[S.station], l: `focus station · ${S.pol} (${POL_INFO[S.pol] || ""})` },
+    { tag: "Focus", v: STATION_LABEL[S.station], l: `${S.pol} · ${POL_INFO[S.pol] || ""}` },
     { v: ok.length ? d3.median(ok, r => r.v).toFixed(1) : "–", u: unit(S.pol), l: `median hour in period ${info(TIP.median)}` },
     { v: peakHour ? String(peakHour[0]).padStart(2, "0") + ":00" : "–", l: "hour with the highest median" },
     { v: top ? top.v.toFixed(0) : "–", u: unit(S.pol), l: top ? `highest hour · ${d3.utcFormat("%-d %b %Y")(new Date(top.t))}` : "highest hour" },
-    thr ? { v: daily.filter(d => d.mean > thr).length, u: `of ${daily.length}`, l: `days above ${thr} (daily mean) ${info(TIP.scale(S.pol))}` }
+    thr ? { v: daily.filter(d => d.mean > thr).length, u: `of ${daily.length}`, l: `days above ${thr} (24h standard) ${info(TIP.scale(S.pol))}` }
         : { v: daily.length, l: "days with a valid daily mean" },
     { v: rows.length ? (100 * ok.length / rows.length).toFixed(0) + "%" : "–", l: "valid hours" },
   ];
-  const uHtml = u => (u === "µg/m³" ? `<small>${u}</small>${info(TIP.unit)}` : `<small>${u}</small>`);
+  const uHtml = u => (u === "µg/m³" ? `<small><span class="term" data-tip="${esc(TIP.unit)}">${u}</span></small>` : `<small>${u}</small>`);
   d3.select("#kpis").selectAll("div.kpi").data(k).join("div").attr("class", d => "kpi" + (d.tag ? " focus" : ""))
     .style("--c", d => (d.tag ? STATION_COLORS[S.station] : null))
     .html(d => `${d.tag ? `<div class="tag">${d.tag}</div>` : ""}<div class="v">${d.v}${d.u ? uHtml(d.u) : ""}</div><div class="l">${d.l}</div>`);
@@ -241,7 +261,7 @@ async function drawKPIs() {
 
 // ---------------------------------------------------------------- 1. period: aligned rows + brush + crosshair
 let brush, brushG, xTime;
-const SCALE_KEYS = { scTl: "tl", scHeat: "hs", scTypes: "ty", scWx: "wx" };
+const SCALE_KEYS = { scTl: "tl", scTypes: "ty", scWx: "wx" };
 /** y scale for concentrations: linear from 0, or symmetric log (log1p-like, safe for zeros). */
 function concScale(mode, max, range) {
   return mode === "log" ? d3.scaleSymlog().constant(1).domain([0, Math.max(1, max)]).range(range)
@@ -254,14 +274,15 @@ const fmtV = v => (v >= 100 || Number.isInteger(v) ? d3.format(",.0f")(v) : d3.f
 async function drawTimeline() {
   const svg = d3.select("#timeline");
   const W = svg.node().clientWidth, stations = S.compare.filter(id => hasPol(id, S.pol));
-  const rowH = 54, gap = 8, M = { l: 132, r: 14, t: 18, b: 26 };
+  const isLog = S.scTl === "log", thr = META.thresholds[S.pol];
+  const rowH = 54, gap = isLog ? 18 : 12, M = { l: 132, r: 14, t: 34, b: 26 };
   const H = M.t + stations.length * (rowH + gap) - gap + M.b;
   svg.attr("height", Math.max(H, 80)).selectAll("*").remove();
   if (!stations.length) { svg.append("text").attr("x", W / 2).attr("y", 40).attr("text-anchor", "middle").style("fill", "#64748b").text("Select at least one station that measures this pollutant."); return; }
-  const isLog = S.scTl === "log", thr = META.thresholds[S.pol];
   xTime = d3.scaleUtc().domain(fullRange()).range([M.l, W - M.r]);
   const byStation = d3.group(DAILY.filter(d => d.pollutant === S.pol && stations.includes(d.station_id)), d => d.station_id);
   const ymax = d3.max(stations, id => d3.max(byStation.get(id) || [], d => d.mean)) || 1;
+  const showThr = thr && thr <= ymax * 1.04;   // the standard is drawn whenever it is inside the scale
   const yOf = i => concScale(S.scTl, ymax * 1.04, [M.t + i * (rowH + gap) + rowH, M.t + i * (rowH + gap)]);
   // three clean ticks: 0 / threshold or middle / max
   const y0 = yOf(0);
@@ -269,9 +290,9 @@ async function drawTimeline() {
   const top = +d3.format(".2r")(ymax), far = v => Math.abs(y0(v) - y0(0)) >= 14 && Math.abs(y0(top) - y0(v)) >= 14;
   const logMids = LOG_TICKS.filter(v => v > 0 && v < top && far(v));
   let mid = thr && thr < top && far(thr) ? thr : isLog ? logMids[Math.floor(logMids.length / 2)] : +d3.format(".1r")(top / 2);
-  const ticks = [...new Set([0, mid, top].filter(v => v != null))];
+  const ticks = [...new Set([0, mid, top].filter(v => v != null))];   // the tick label at the standard is left out when there is no room
   d3.select("#tl-note").html(`${stations.length} station(s), one row each, on the same time axis and the same ${isLog ? `<span class="term" data-tip="${esc(TIP.log)}">log</span>` : "linear"} y-scale (daily mean, <span class="term" data-tip="${esc(TIP.unit)}">${unit(S.pol)}</span>)` +
-    `${thr ? ` · dashed line = <span class="term" data-tip="${esc(TIP.scale(S.pol))}">24h IL standard (${thr})</span>` : ""} · a broken line on a light grey background = no valid daily mean.` +
+    `${showThr ? ` · dashed line = <span class="term" data-tip="${esc(TIP.scale(S.pol))}">24h IL standard (${thr})</span>` : ""} · a broken line on a light grey background = no valid daily mean.` +
     `${!isLog && S.pol.startsWith("PM") ? " Dust days dwarf ordinary days: switch to Log to see both." : ""}`);
   const line = d3.line().defined(d => d.mean != null).x(d => xTime(d.date)).y(d => d.y);
   stations.forEach((id, i) => {
@@ -290,20 +311,27 @@ async function drawTimeline() {
       }
     });
     ticks.forEach(v => {
-      g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", v === thr ? "#0f172a" : "#e5e9f0")
-        .attr("stroke-dasharray", v === thr ? "4 3" : null).attr("stroke-width", v === thr ? .9 : 1);
+      g.append("line").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#e5e9f0");
       g.append("text").attr("x", M.l - 4).attr("y", y(v)).attr("dy", ".32em").attr("text-anchor", "end").attr("font-size", 9).style("fill", "#94a3b8").text(fmtV(v));
     });
     g.append("path").datum(data.map(d => ({ ...d, y: d.mean != null ? y(Math.max(0, d.mean)) : null }))).attr("fill", "none")
       .attr("stroke", STATION_COLORS[id]).attr("stroke-width", id === S.station ? 1.6 : 1.2).attr("d", line);
+    if (showThr) g.append("line").attr("class", "std").attr("x1", M.l).attr("x2", W - M.r).attr("y1", y(thr)).attr("y2", y(thr));
     g.append("text").attr("x", 4).attr("y", rt + 16).style("fill", STATION_COLORS[id]).attr("font-weight", id === S.station ? 800 : 600).attr("font-size", 12)
       .text((id === S.station ? "◎ " : "") + STATION_LABEL[id]);
     g.append("text").attr("class", "rowval").attr("data-id", id).attr("x", 4).attr("y", rt + 33).attr("font-size", 11).text("");
   });
-  if (thr) svg.append("text").attr("x", W - M.r - 4).attr("y", M.t - 5).attr("text-anchor", "end").style("fill", "#6b6b70").attr("font-size", 10).text(`- - - daily value ${thr} (24h IL standard)`);
+  if (showThr) svg.append("text").attr("x", W - M.r - 4).attr("y", 10).attr("text-anchor", "end").style("fill", "#6b6b70").attr("font-size", 10).text(`- - - daily value ${thr} (24h IL standard)`);
   const bottom = M.t + stations.length * (rowH + gap) - gap;
-  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${bottom})`).call(d3.axisBottom(xTime).ticks(W / 90));
-  if (S.day) { const xd = xTime(parseISO(S.day)); svg.append("line").attr("x1", xd).attr("x2", xd).attr("y1", M.t).attr("y2", bottom).attr("stroke", "#000").attr("stroke-width", 1.2); }
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${bottom})`).call(d3.axisBottom(xTime).ticks(W / 90).tickFormat(fmtAxis));
+  if (S.day) {
+    const xd = xTime(parseISO(S.day)), sg = svg.append("g").attr("class", "selday");
+    sg.append("line").attr("x1", xd).attr("x2", xd).attr("y1", M.t - 3).attr("y2", bottom).attr("stroke", SEL).attr("stroke-width", 1.8);
+    const bg = sg.append("rect").attr("rx", 4).attr("fill", SEL), tx = sg.append("text").style("fill", "#fff").attr("font-weight", 600).attr("y", M.t - 8)
+      .style("font-size", "10.5px").text(`Selected: ${d3.utcFormat("%-d %b %Y")(parseISO(S.day))}`);
+    const tw = tx.node().getComputedTextLength(), lx = Math.min(Math.max(xd - tw / 2, M.l + 5), W - M.r - tw - 5);
+    tx.attr("x", lx); bg.attr("x", lx - 5).attr("y", M.t - 19).attr("width", tw + 10).attr("height", 15);
+  }
   // brush across all rows
   brush = d3.brushX().extent([[M.l, M.t], [W - M.r, bottom]]).on("end", ev => {
     if (!ev.sourceEvent) return;
@@ -344,7 +372,7 @@ function fillDays(rows) {
   return d3.utcDays(...fullRange()).map(d => m.get(+d) || { date: d, mean: null });
 }
 
-// ---------------------------------------------------------------- 2. calendar
+// ---------------------------------------------------------------- 3. calendar
 async function drawCalendar() {
   const svg = d3.select("#calendar"), W = svg.node().clientWidth;
   const rows = DAILY.filter(d => d.station_id === S.station && d.pollutant === S.pol);
@@ -358,20 +386,25 @@ async function drawCalendar() {
   const thr = META.thresholds[S.pol];
   const [ra, rb] = curRange();
 
+  const typesOn = S.mode === "types" && kk, above = r => thr && r && r.mean > thr;
   let note = "";
   if (S.mode === "types" && !kk) note = "Day types are not available for this station and pollutant.";
   else if (S.mode === "types") note = `Each day coloured by its day type (panel 5): cool colours = low types, warm and dark = high types. White with a thin grey border = too few valid hours to classify.`;
-  else note = `One square per day. Colour = daily mean; faded squares are outside the selected period. Click a day to inspect it.`;
+  else note = `One square per day. Colour = daily mean; faded squares are outside the selected period.`;
   d3.select("#cal-note").text(note);
   const lg = d3.select("#cal-legend").html("");
+  const stdKey = () => {
+    if (thr) lg.append("span").html(`<i class="sw" style="background:#fff;border:1.5px solid #000"></i>above ${thr} (24h IL standard)`);
+    if (S.day) lg.append("span").html(`<i class="sw" style="background:#fff;outline:2px solid ${SEL}"></i>selected day`);
+  };
   if (S.mode === "types" && kk) { kk.types.forEach((t, i) => lg.append("span").html(`<i class="sw" style="background:${TCOL[i]}"></i>Type ${i + 1} (${t.n} days)`));
-    lg.append("span").html(`<i class="sw" style="background:#fff;border:1px solid #ddd"></i>not classified`); }
+    lg.append("span").html(`<i class="sw" style="background:#fff;border:1px solid #ddd"></i>not classified`); stdKey(); }
   else {
     const ticks = color.ticks(5);
     lg.append("span").text("daily mean");
     ticks.forEach(v => lg.append("span").html(`<i class="sw" style="background:${color(v)}"></i>${v}`));
     lg.append("span").html(`<i class="sw" style="background:${color(color.domain()[1])}"></i>${color.domain()[1].toFixed(0)}+ ${unit(S.pol)}`);
-    if (thr) lg.append("span").html(`<i class="sw" style="background:#fff;border:1.5px solid #000"></i>above ${thr}`);
+    stdKey();
     lg.append("span").html(`<i class="sw" style="background:#fff;border:1px solid #ddd"></i>not enough valid hours`);
   }
 
@@ -392,12 +425,11 @@ async function drawCalendar() {
       })
       .attr("stroke", d => {
         const key = fmtISO(d), r = byDay.get(key);
-        if (key === S.day) return "#000";
-        if (S.mode === "conc" && thr && r && r.mean > thr) return "#000";
-        if (S.mode === "types" && kk) return kk.labels[key] == null ? "#d4d4d8" : "none";
-        return S.mode === "conc" && !(r && r.mean != null) ? "#ddd" : "none";
+        if (above(r)) return "#000";
+        if (typesOn) return kk.labels[key] == null ? "#d4d4d8" : "none";
+        return !(r && r.mean != null) ? "#ddd" : "none";
       })
-      .attr("stroke-width", d => (fmtISO(d) === S.day ? 2.2 : 1))
+      .attr("stroke-width", d => (above(byDay.get(fmtISO(d))) ? 1.5 : 1))
       .attr("opacity", d => {
         const inRange = d >= ra && d < rb;
         if (S.mode === "types" && kk && S.type != null) return kk.labels[fmtISO(d)] === S.type ? 1 : .15;
@@ -412,10 +444,19 @@ async function drawCalendar() {
       })
       .on("mouseleave", hideTip)
       .on("click", (ev, d) => { const key = fmtISO(d); S.day = S.day === key ? null : key; update(); });
+    // selected day: blue frame outside the square, with a thin white gap, so a black outline underneath stays visible
+    const sd = S.day && days.find(d => fmtISO(d) === S.day);
+    if (sd) {
+      const sx = d3.utcSunday.count(d3.utcYear(sd), sd) * cell, sy = sd.getUTCDay() * cell, frame = (off, col, w) => g.append("rect").attr("class", "selday")
+        .attr("x", sx - off).attr("y", sy - off).attr("width", cell - 1.5 + 2 * off).attr("height", cell - 1.5 + 2 * off).attr("rx", 3)
+        .attr("fill", "none").attr("stroke", col).attr("stroke-width", w).style("pointer-events", "none");
+      frame(1.6, "#fff", 1.8); frame(3.4, SEL, 2.5);
+    }
   });
 }
 
-// ---------------------------------------------------------------- 3. hour x day heatmap (canvas)
+// ---------------------------------------------------------------- 4. hour x month (medians) or hour x day heatmap (canvas)
+const HEAT_FILL = { calibration: "#deebf7", bad: "#ececec" };
 async function drawHeat() {
   const wrap = document.querySelector("#p-heat .canvaswrap"), W = wrap.clientWidth;
   const M = { l: 40, r: 78, t: 6, b: 50 }, H = 330;
@@ -423,71 +464,119 @@ async function drawHeat() {
   axes.attr("height", H).selectAll("*").remove();
   const h = await getJSON(hourlyURL(S.station, S.pol));
   if (!h) { d3.select("#heat-note").text("no data"); return; }
-  const [a, b] = curRange();
-  const rows = sliceHourly(h, +a, +b);
-  const nDays = Math.round((b - a) / DAY), pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const [a, b] = curRange(), byMonth = S.heat !== "day";
+  const rows = sliceHourly(h, +a, +b), pw = W - M.l - M.r, ph = H - M.t - M.b, ch = ph / 24;
   const dpr = devicePixelRatio || 1;
   canvas.attr("width", W * dpr).attr("height", H * dpr).style("width", W + "px").style("height", H + "px");
   const ctx = canvas.node().getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-  const allOk = sliceHourly(h, ...fullRange().map(Number)).filter(r => r.f === "ok").map(r => r.v);
-  const isLog = S.scHeat === "log";
-  const color = isLog ? d3.scaleSequentialSymlog(d3.interpolateYlOrRd).domain([0, d3.max(allOk) || 1]).clamp(true) : colorScale(allOk);
-  const hi = color.domain()[1];
-  const cw = pw / nDays, ch = ph / 24;
-  const x = d3.scaleUtc().domain([a, b]).range([M.l, M.l + pw]);
-  for (const r of rows) {
-    const di = Math.floor((r.t - a) / DAY), hr = new Date(r.t).getUTCHours();
-    const px = M.l + di * cw, py = M.t + (23 - hr) * ch;
-    if (usable(r)) { ctx.fillStyle = color(Math.max(0, r.v)); ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
-    else if (r.f === "calibration") { ctx.fillStyle = "#deebf7"; ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
-    else if (r.f !== "missing") { ctx.fillStyle = "#ececec"; ctx.fillRect(px, py, Math.ceil(cw), Math.ceil(ch)); }
+  const all = sliceHourly(h, ...fullRange().map(Number));
+  const okShare = (100 * rows.filter(r => r.f === "ok").length / Math.max(1, rows.length)).toFixed(0);
+
+  // columns: one per month or one per day; each cell gets a fill and a tooltip
+  let nCols, cells, color, scaleNote;
+  if (byMonth) {
+    const months = d3.utcMonths(d3.utcMonth.floor(a), b), grouped = monthHourCells(rows);
+    nCols = months.length;
+    color = colorScale([...monthHourCells(all).values()].map(c => c.median));
+    scaleNote = "98th percentile of this station's monthly medians";
+    cells = months.map(m => d3.range(24).map(hr => {
+      const c = grouped.get(+m + hr * HOUR); if (!c) return null;
+      const fill = c.median != null ? color(Math.max(0, c.median)) : c.cal ? HEAT_FILL.calibration : c.bad ? HEAT_FILL.bad : null;
+      return { fill, tip: `<b>${d3.utcFormat("%B %Y")(m)}</b> ${hourSpan(hr)}<br>` + (c.median != null
+        ? `median ${fmtV(c.median)} ${unit(S.pol)}<br>${c.n} valid hour${c.n === 1 ? "" : "s"} of ${c.total}`
+        : `${c.cal ? "daily calibration hour" : c.bad ? "no valid hours" : "no data"} (0 valid hours of ${c.total})`) };
+    }));
+  } else {
+    nCols = Math.round((b - a) / DAY);
+    color = colorScale(all.filter(r => r.f === "ok").map(r => r.v));
+    scaleNote = "98th percentile of this station; higher hours share the darkest colour";
+    cells = d3.range(nCols).map(() => Array(24).fill(null));
+    for (const r of rows) {
+      const di = Math.floor((r.t - a) / DAY), hr = new Date(r.t).getUTCHours();
+      const fill = usable(r) ? color(Math.max(0, r.v)) : r.f === "calibration" ? HEAT_FILL.calibration : r.f !== "missing" ? HEAT_FILL.bad : null;
+      cells[di][hr] = { fill, tip: `<b>${fmtDate(new Date(r.t))}</b> ${hourSpan(hr)}<br>` + (r.v != null ? `${r.v} ${unit(S.pol)}<br>` : "") + FLAG_LABEL[r.f] };
+    }
   }
+  const cw = pw / nCols, pad = byMonth ? 1 : 0;   // a thin white gap between months
+  cells.forEach((col, i) => col.forEach((c, hr) => {
+    if (!c || !c.fill) return;
+    ctx.fillStyle = c.fill;
+    const x0 = M.l + i * cw, y0 = M.t + (23 - hr) * ch;
+    ctx.fillRect(x0, y0, byMonth ? cw - pad : Math.min(Math.ceil(cw), M.l + pw - x0), Math.ceil(ch));
+  }));
+
   const yh = d3.scaleLinear().domain([0, 24]).range([M.t + ph, M.t]);
   // guide lines at 06, 12, 18 and parts of the day
   [6, 12, 18].forEach(hr => axes.append("line").attr("class", "hguide").attr("x1", M.l).attr("x2", M.l + pw).attr("y1", yh(hr)).attr("y2", yh(hr)));
   [["night", 0, 6], ["morning", 6, 12], ["afternoon", 12, 18], ["evening", 18, 24]].forEach(([l, s, e]) =>
     axes.append("text").attr("x", M.l + pw + 8).attr("y", (yh(s) + yh(e)) / 2).attr("dy", ".32em").attr("font-size", 10).style("fill", "#94a3b8").text(l));
-  if (S.day) {
-    const d = parseISO(S.day);
-    if (d >= a && d < b) axes.append("rect").attr("x", x(d)).attr("y", M.t).attr("width", Math.max(cw, 2)).attr("height", ph).attr("fill", "none").attr("stroke", "#000").attr("stroke-width", 1.5);
+  const xAxis = axes.append("g").attr("class", "axis").attr("transform", `translate(0,${M.t + ph})`);
+  if (byMonth) {
+    const months = d3.utcMonths(d3.utcMonth.floor(a), b), step = Math.ceil(30 / cw);
+    xAxis.append("path").attr("d", `M${M.l},0H${M.l + pw}`).attr("fill", "none");
+    months.forEach((m, i) => {
+      const cx = M.l + (i + .5) * cw;
+      if (i % step === 0) xAxis.append("text").attr("x", cx).attr("y", 14).attr("text-anchor", "middle").style("font-size", "10px").text(d3.utcFormat("%b")(m));
+      if (i === 0 || m.getUTCMonth() === 0) xAxis.append("text").attr("x", cx).attr("y", 26).attr("text-anchor", "middle").style("font-size", "10px").attr("font-weight", 700).text(m.getUTCFullYear());
+    });
+  } else {
+    const x = d3.scaleUtc().domain([a, b]).range([M.l, M.l + pw]);
+    xAxis.call(d3.axisBottom(x).ticks(W / 90).tickFormat(fmtAxis));
+    const d = S.day && parseISO(S.day);
+    // a frame around the column, or a single line when the columns are too narrow for a frame
+    if (d && d >= a && d < b) {
+      if (cw >= 6) axes.append("rect").attr("class", "selday").attr("x", x(d)).attr("y", M.t).attr("width", cw).attr("height", ph).attr("fill", "none").attr("stroke", SEL).attr("stroke-width", 2.2);
+      else axes.append("line").attr("class", "selday").attr("x1", x(d) + cw / 2).attr("x2", x(d) + cw / 2).attr("y1", M.t - 4).attr("y2", M.t + ph).attr("stroke", SEL).attr("stroke-width", 2.2);
+    }
   }
-  axes.append("g").attr("class", "axis").attr("transform", `translate(0,${M.t + ph})`).call(d3.axisBottom(x).ticks(W / 90));
   axes.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(yh).tickValues([0, 6, 12, 18]).tickFormat(d => String(d).padStart(2, "0") + ":00"));
+  if (!cells.some(c => c.some(q => q && q.fill))) axes.append("text").attr("class", "nodata-msg").attr("x", M.l + pw / 2).attr("y", M.t + ph / 2 - 8).attr("text-anchor", "middle").text("No data in selected period");
   // legend
-  const lg = axes.append("g").attr("transform", `translate(${M.l},${H - 4})`);
-  const lw = Math.min(200, pw / 3);
-  d3.range(0, lw, 2).forEach(px => lg.append("rect").attr("x", px).attr("y", -6).attr("width", 2.5).attr("height", 6)
-    .attr("fill", isLog ? color(d3.scaleSymlog().constant(1).domain([0, hi]).range([0, lw]).invert(px)) : color(px / lw * hi)));
-  lg.append("text").attr("x", lw + 12).attr("y", 0).style("fill", "#6b6b70")
-    .text(isLog ? `log colour scale: light = 0, dark = ${fmtV(hi)} ${unit(S.pol)} (highest valid hour of this station)` : `linear: light = 0, dark = ${hi.toFixed(0)}+ ${unit(S.pol)} (98th percentile of this station; higher hours share the darkest colour)`);
-  const n = rows.length, nOk = rows.filter(r => r.f === "ok").length;
-  d3.select("#heat-note").text(`One column per day, one row per hour (${nDays} days, ${(100 * nOk / Math.max(1, n)).toFixed(0)}% valid). Light blue = calibration hour${S.showCal ? " (values shown)" : ""}, grey = invalid / down, white = no data.`);
-  // hover: highlight the hour row and the day column
+  const hi = color.domain()[1], lg = axes.append("g").attr("transform", `translate(${M.l},${H - 4})`), lw = Math.min(200, pw / 3);
+  d3.range(0, lw, 2).forEach(px => lg.append("rect").attr("x", px).attr("y", -6).attr("width", 2.5).attr("height", 6).attr("fill", color(px / lw * hi)));
+  lg.append("text").attr("x", lw + 12).attr("y", 0).style("fill", "#6b6b70").text(`light = 0, dark = ${hi.toFixed(0)}+ ${unit(S.pol)} (${scaleNote})`);
+  const key = `Light blue = calibration hour${S.showCal ? " (values shown)" : ""}, grey = invalid / down, white = no data.`;
+  d3.select("#heat-note").text(byMonth ? `One column per month, one row per hour; colour = median of that hour in that month (${okShare}% of hours valid). ${key}`
+    : `One column per day, one row per hour (${nCols} days, ${okShare}% valid). ${key}`);
+  d3.select("#heat-howto").text(byMonth ? "Hover a cell for the median and the number of valid hours · switch to By day to see and select single days."
+    : "Hover a cell for the hourly value and its status (valid / invalid); its hour row and day column light up · click a column to select that day.");
+
+  // hover: highlight the hour row and the column
   const hl = axes.append("g").style("pointer-events", "none").attr("display", "none");
   const hRow = hl.append("rect").attr("class", "hl"), hCol = hl.append("rect").attr("class", "hl"), hCell = hl.append("rect").attr("fill", "none").attr("stroke", "#0f172a").attr("stroke-width", 1.2);
-  axes.append("rect").attr("x", M.l).attr("y", M.t).attr("width", pw).attr("height", ph).attr("fill", "transparent")
+  axes.append("rect").attr("class", "hit").attr("x", M.l).attr("y", M.t).attr("width", pw).attr("height", ph).attr("fill", "transparent").style("cursor", byMonth ? "default" : "pointer")
     .on("mousemove", ev => {
-      const [mx, my] = d3.pointer(ev);
-      const di = Math.floor((mx - M.l) / cw), hr = 23 - Math.floor((my - M.t) / ch);
-      const r = rows.find(q => Math.floor((q.t - a) / DAY) === di && new Date(q.t).getUTCHours() === hr);
-      if (!r) { hl.attr("display", "none"); return hideTip(); }
-      const cx = M.l + di * cw, cy = M.t + (23 - hr) * ch;
+      const [mx, my] = d3.pointer(ev), i = Math.floor((mx - M.l) / cw), hr = 23 - Math.floor((my - M.t) / ch), c = cells[i] && cells[i][hr];
+      if (!c) { hl.attr("display", "none"); return hideTip(); }
+      const cx = M.l + i * cw, cy = M.t + (23 - hr) * ch;
       hl.attr("display", null);
       hRow.attr("x", M.l).attr("y", cy).attr("width", pw).attr("height", ch);
-      hCol.attr("x", cx).attr("y", M.t).attr("width", Math.max(cw, 1.5)).attr("height", ph);
-      hCell.attr("x", cx).attr("y", cy).attr("width", Math.max(cw, 1.5)).attr("height", ch);
-      showTip(ev, `<b>${fmtDate(new Date(r.t))}</b> ${String(hr).padStart(2, "0")}:00–${String(hr + 1).padStart(2, "0")}:00<br>` +
-        (r.v != null ? `${r.v} ${unit(S.pol)}<br>` : "") + FLAG_LABEL[r.f]);
+      hCol.attr("x", cx).attr("y", M.t).attr("width", Math.max(cw - pad, 1.5)).attr("height", ph);
+      hCell.attr("x", cx).attr("y", cy).attr("width", Math.max(cw - pad, 1.5)).attr("height", ch);
+      showTip(ev, c.tip);
     })
     .on("mouseleave", () => { hl.attr("display", "none"); hideTip(); })
-    .on("click", ev => { const di = Math.floor((d3.pointer(ev)[0] - M.l) / cw); S.day = fmtISO(new Date(+a + di * DAY)); update(); });
+    .on("click", ev => { if (byMonth) return; const di = Math.min(nCols - 1, Math.floor((d3.pointer(ev)[0] - M.l) / cw)); S.day = fmtISO(new Date(+a + di * DAY)); update(); });
+}
+const hourSpan = hr => `${String(hr).padStart(2, "0")}:00–${String(hr + 1).padStart(2, "0")}:00`;
+/** Group hourly rows into month x hour cells (key = month start + hour) with the median of the usable hours. */
+function monthHourCells(rows) {
+  const g = new Map();
+  for (const r of rows) {
+    const d = new Date(r.t), key = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) + d.getUTCHours() * HOUR;
+    let c = g.get(key); if (!c) g.set(key, c = { v: [], total: 0, nCal: 0, nBad: 0 });
+    c.total++;
+    if (usable(r)) c.v.push(r.v); else if (r.f === "calibration") c.nCal++; else if (r.f !== "missing") c.nBad++;
+  }
+  for (const c of g.values()) { c.n = c.v.length; c.median = c.n ? d3.median(c.v) : null; c.cal = c.nCal > 0 && c.nCal >= c.nBad; c.bad = c.nBad > 0; delete c.v; }
+  return g;
 }
 
-// ---------------------------------------------------------------- 4. day types
+// ---------------------------------------------------------------- 5. day types
 async function drawTypes() {
   const box = d3.select("#types"); box.selectAll("*").remove();
   const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k];
-  if (!kk) { box.style("grid-template-columns", null); box.append("div").attr("class", "empty").text("Day types are computed for NO2, O3, PM10 and PM2.5 only."); d3.select("#types-note").text(""); return; }
+  if (!kk) { box.style("grid-template-columns", null); box.style("--k", 1); box.append("div").attr("class", "empty").text("Day types are computed for NO2, O3, PM10 and PM2.5 only."); d3.select("#types-note").text(""); return; }
   d3.select("#types-note").text(`k-means splits the ${cl.n_days} days with ≥ 20 valid hours into ${S.k} day types by their 24-hour profile (whole record). Silhouette ${kk.silhouette.toFixed(2)} (1 = clear groups, 0 = overlapping). Fri/Sat would be 29% of a type if spread evenly.`);
   box.style("--k", kk.types.length);
   let dayProfile = null, dayType = null;
@@ -503,35 +592,46 @@ async function drawTypes() {
   const x = d3.scaleLinear().domain([0, 23]).range([ML, w - 6]);
   const y = concScale(S.scTypes, ymax, [hh - 16, 6]).clamp(true);
   const ticks = thin(isLog ? LOG_TICKS.filter(v => v <= ymax) : y.ticks(4), y, 14);
-  const cols = typeColors(kk.types.length), tags = typeTags(kk.types);
+  const cols = typeColors(kk.types.length), tags = typeTags(kk.types), hh00 = i => String(i).padStart(2, "0") + ":00";
   const monthsTxt = m => { const top = d3.range(12).sort((i, j) => m[j] - m[i]).slice(0, 3).filter(i => m[i] > 0); return top.map(i => d3.utcFormat("%b")(new Date(Date.UTC(2025, i, 1)))).join(", "); };
   kk.types.forEach((t, i) => {
     const card = box.append("div").attr("class", "type-card").classed("dim", S.type != null && S.type !== i).classed("sel", S.type === i)
       .on("click", () => { S.type = S.type === i ? null : i; S.mode = "types"; update(); });
-    card.append("h3").html(`<span class="swatch" style="background:${cols[i]}"></span>Type ${i + 1}<span class="ttag">${tags[i]}</span>`);
+    card.append("h3").html(`<span class="swatch" style="background:${cols[i]}"></span>Type ${i + 1}`);
+    card.append("div").attr("class", "tagrow").append("span").attr("class", "ttag").text(tags[i].text);
     const svg = card.append("svg").attr("viewBox", `0 0 ${w} ${hh}`).attr("preserveAspectRatio", "xMidYMid meet").style("overflow", "hidden");
     ticks.forEach(v => {
       svg.append("line").attr("x1", ML).attr("x2", w - 6).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#e9edf3");
       svg.append("text").attr("x", ML - 4).attr("y", y(v)).attr("dy", ".32em").attr("text-anchor", "end").attr("font-size", 8.5).style("fill", "#94a3b8").text(fmtV(v));
     });
-    svg.append("path").attr("d", d3.area().x((d, j) => x(j)).y0((d, j) => y(Math.max(0, t.q25[j]))).y1((d, j) => y(t.q75[j]))(t.median)).attr("fill", cols[i]).attr("opacity", .3);
-    svg.append("path").attr("d", d3.line().x((d, j) => x(j)).y(d => y(Math.max(0, d)))(t.median)).attr("fill", "none").attr("stroke", cols[i]).attr("stroke-width", 2.2);
-    if (dayProfile && dayType === i) svg.append("path").attr("d", d3.line().defined(d => d != null).x((d, j) => x(j)).y(d => y(Math.max(0, d)))(dayProfile)).attr("fill", "none").attr("stroke", "#000").attr("stroke-width", 1.2);
+    svg.append("path").attr("d", d3.area().x((d, j) => x(j)).y0((d, j) => y(Math.max(0, t.q25[j]))).y1((d, j) => y(t.q75[j]))(t.median)).attr("fill", cols[i]).attr("opacity", .42);
+    svg.append("path").attr("d", d3.line().x((d, j) => x(j)).y(d => y(Math.max(0, d)))(t.median)).attr("fill", "none").attr("stroke", "#475569").attr("stroke-width", 3.2);
+    svg.append("path").attr("d", d3.line().x((d, j) => x(j)).y(d => y(Math.max(0, d)))(t.median)).attr("fill", "none").attr("stroke", cols[i]).attr("stroke-width", 1.9);
+    if (dayProfile && dayType === i) {
+      const dl = d3.line().defined(d => d != null).x((d, j) => x(j)).y(d => y(Math.max(0, d)))(dayProfile);
+      svg.append("path").attr("d", dl).attr("fill", "none").attr("stroke", "#fff").attr("stroke-width", 3.6).attr("opacity", .85);
+      svg.append("path").attr("class", "dayline").attr("d", dl).attr("fill", "none").attr("stroke", SEL).attr("stroke-width", 2).attr("stroke-dasharray", "5 3");
+    }
     [0, 6, 12, 18].forEach(hr => svg.append("text").attr("x", x(hr)).attr("y", hh - 3).attr("text-anchor", "middle").attr("font-size", 8.5).style("fill", "#94a3b8").text(String(hr).padStart(2, "0")));
     card.append("p").text(`${t.n} days · Fri/Sat ${(100 * t.fri_sat).toFixed(0)}% · mostly ${monthsTxt(t.months)}`);
-    card.append("p").text(`peak ${t.median.indexOf(d3.max(t.median))}:00 · median ${d3.median(t.median).toFixed(0)} ${unit(S.pol)}`);
+    card.append("p").text(`${tags[i].flat ? "no clear peak" : `peak ${hh00(t.median.indexOf(d3.max(t.median)))}`} · median ${d3.median(t.median).toFixed(0)} ${unit(S.pol)}`);
   });
+  // tags take one to three lines: give all of them the height of the tallest, so the plots line up
+  const tagRows = box.selectAll(".tagrow"), tagH = d3.max(tagRows.nodes(), n => n.offsetHeight);
+  tagRows.style("min-height", tagH + "px");
   if (S.day) {
     const over = dayProfile && d3.max(dayProfile) > ymax;
-    box.append("div").attr("class", "note").style("grid-column", "1/-1")
-      .text(dayType != null ? `Selected day ${S.day} is type ${dayType + 1} (black line${over ? `, cut at the top: it reaches ${d3.max(dayProfile).toFixed(0)} ${unit(S.pol)}` : ""}).`
-                            : `Selected day ${S.day} was not classified (too few valid hours).`);
+    const row = box.append("div").attr("class", "note selnote").style("grid-column", "1/-1");
+    row.append("span").text(dayType != null ? `Selected day ${S.day} (dashed blue line) vs. its group (Type ${dayType + 1})` +
+      (over ? ` · cut at the top: it reaches ${d3.max(dayProfile).toFixed(0)} ${unit(S.pol)}` : "") : `Selected day ${S.day} was not classified (too few valid hours).`);
+    row.append("button").attr("type", "button").attr("class", "clear").attr("aria-label", "Clear the selected day").text("Clear").on("click", () => { S.day = null; update(); });
   }
   box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared ${isLog ? "log" : "linear"} y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level; colour gets warmer and darker with the level.`);
 }
-/** Cool-to-warm palette without grey; the highest group is always the darkest. */
-const TYPE_RAMP = ["#7ccfc4", "#3b82f6", "#f6c445", "#f28c28", "#c2410c", "#6b0f1a"];
-function typeColors(k) { return d3.range(k).map(i => TYPE_RAMP[k === 1 ? 5 : Math.round(i * 5 / (k - 1))]); }
+/** Low to high: cool to warm and light to dark at the same time, so a higher group never looks lighter than a lower one. */
+const TYPE_RAMP = ["#b5e3f1", "#7ccdca", "#e8b931", "#ee8427", "#c2410c", "#6d0f2b"];
+const TYPE_PICK = { 1: [5], 2: [0, 5], 3: [0, 3, 5], 4: [0, 1, 3, 5], 5: [0, 1, 2, 3, 5], 6: [0, 1, 2, 3, 4, 5] };
+function typeColors(k) { return TYPE_PICK[k].map(i => TYPE_RAMP[i]); }
 /** Short descriptions from each group's own numbers; refined until every group's tag is different. */
 function typeTags(types) {
   const n = types.length;
@@ -539,16 +639,19 @@ function typeTags(types) {
     5: ["lowest", "lower", "middle", "higher", "highest"], 6: ["lowest", "lower", "mid-low", "mid-high", "higher", "highest"] }[n];
   const band = h => (h >= 5 && h <= 10 ? "morning" : h >= 11 && h <= 15 ? "midday" : h >= 16 && h <= 20 ? "evening" : "night");
   const seasons = { winter: [11, 0, 1], spring: [2, 3, 4], summer: [5, 6, 7], autumn: [8, 9, 10] };
-  const gmax = d3.max(types, t => d3.max(t.median)) || 1, ORDER = ["morning", "midday", "evening", "night"];
+  const ORDER = ["morning", "midday", "evening", "night"];
   const parts = types.map(t => {
-    const m = t.median, max = d3.max(m), med = d3.median(m), pk = m.indexOf(max);
-    let when;
-    if (max < 1.25 * med || max - d3.min(m) < 0.15 * gmax) when = "flat day";
+    const m = t.median, max = d3.max(m), min = d3.min(m), amp = max - min, rel = amp / (d3.mean(m) || 1), pk = m.indexOf(max);
+    // flat only when the whole day stays within 30% of its mean; up to 60% the peak is called slight
+    let when, flat = rel < 0.3;
+    if (flat) when = "flat day";
     else {
-      // a second peak in another part of the day, at least 80% as high as the main one
-      const other = d3.range(24).filter(h => band(h) !== band(pk) && Math.abs(h - pk) >= 4 && m[h] >= 0.8 * max && m[h] >= m[(h + 23) % 24] && m[h] >= m[(h + 1) % 24]);
+      // a second peak: another part of the day, rises well above the minimum, and a real dip separates it from the main one on both sides
+      const dip = (a, b) => { let lo = Infinity; for (let h = a; h !== b; h = (h + 1) % 24) lo = Math.min(lo, m[h]); return lo; };
+      const other = d3.range(24).filter(h => band(h) !== band(pk) && Math.min(Math.abs(h - pk), 24 - Math.abs(h - pk)) >= 4 && m[h] - min >= 0.6 * amp &&
+        m[h] >= m[(h + 23) % 24] && m[h] >= m[(h + 1) % 24] && Math.max(dip(h, pk), dip(pk, h)) <= m[h] - 0.3 * amp).sort((p, q) => m[q] - m[p]);
       const bs = other.length ? [band(pk), band(other[0])].sort((p, q) => ORDER.indexOf(p) - ORDER.indexOf(q)) : null;
-      when = bs ? `${bs[0]} + ${bs[1]} peaks` : `${band(pk)} peak`;
+      when = (rel < 0.6 ? "slight " : "") + (bs ? `${bs[0]} + ${bs[1]} peaks` : `${band(pk)} peak`);
     }
     const tot = d3.sum(t.months) || 1;
     const sh = Object.entries(seasons).map(([s, ms]) => [s, d3.sum(ms, i => t.months[i]) / tot]).sort((a, b) => b[1] - a[1]);
@@ -556,19 +659,17 @@ function typeTags(types) {
     const adjacent = (i0 - i1 + 4) % 4 === 1 || (i1 - i0 + 4) % 4 === 1, pair = [sh[0][0], sh[1][0]].sort((p, q) => ((SO.indexOf(p) - SO.indexOf(q) + 4) % 4 === 1 ? 1 : -1));
     const season = sh[0][1] >= 0.45 ? `mostly ${sh[0][0]}` : adjacent && sh[0][1] + sh[1][1] >= 0.7 ? `${pair[0]}–${pair[1]}` : "all year";
     const week = t.fri_sat >= 0.36 ? "often Fri/Sat" : t.fri_sat <= 0.18 ? "work days" : null;
-    return { when, season, week };
+    return { when, flat, season, week };
   });
-  return parts.map((p, i) => [LEVELS[i], p.when, p.season, p.week].filter(Boolean).join(" · "));
+  return parts.map((p, i) => ({ flat: p.flat, text: [LEVELS[i], p.when, p.season, p.week].filter(Boolean).join(" · ") }));
 }
 
-// ---------------------------------------------------------------- 5. profiles (small multiples)
+// ---------------------------------------------------------------- 2. profiles (small multiples)
 async function drawProfiles() {
   const box = d3.select("#profiles"); box.selectAll("*").remove();
-  const stations = S.compare.filter(id => hasPol(id, S.pol));
+  const geo = id => (GEO_ORDER.indexOf(id) + 1 || 99);   // a station that is not in the list goes last
+  const stations = S.compare.filter(id => hasPol(id, S.pol)).sort((p, q) => geo(p) - geo(q));
   if (!stations.length) { box.append("div").attr("class", "empty").text("Select at least one station in the bar above."); return; }
-  // balanced grid: at most 4 per row, rows as even as possible (7 -> 4 + 3, 6 -> 3 + 3, 5 -> 3 + 2)
-  const rowsN = Math.ceil(stations.length / 4), colsN = Math.ceil(stations.length / rowsN);
-  box.style("grid-template-columns", `repeat(${colsN}, minmax(0, 1fr))`);
   const [a, b] = curRange();
   const stats = [];
   for (const id of stations) {
@@ -590,6 +691,7 @@ async function drawProfiles() {
       svg.append("text").attr("x", 26).attr("y", y(v)).attr("dy", ".32em").attr("text-anchor", "end").attr("font-size", 9).style("fill", "#94a3b8").text(v);
     });
     [0, 6, 12, 18].forEach(hr => svg.append("text").attr("x", x(hr)).attr("y", hh - 3).attr("text-anchor", "middle").attr("font-size", 9).style("fill", "#94a3b8").text(String(hr).padStart(2, "0")));
+    if (!s.n) { svg.append("text").attr("class", "nodata-msg").attr("x", (30 + w - 6) / 2).attr("y", (hh - 10) / 2).attr("text-anchor", "middle").text("No data in selected period"); continue; }
     const ok = s.q.map((q, i) => ({ i, q })).filter(d => d.q);
     svg.append("path").attr("d", d3.area().x(d => x(d.i)).y0(d => y(d.q[0])).y1(d => y(d.q[2]))(ok)).attr("fill", STATION_COLORS[s.id]).attr("opacity", .25);
     svg.append("path").attr("d", d3.line().x(d => x(d.i)).y(d => y(d.q[1]))(ok)).attr("fill", "none").attr("stroke", STATION_COLORS[s.id]).attr("stroke-width", 1.8);
@@ -608,9 +710,9 @@ async function drawWeather() {
   const W = svg.node().clientWidth, H = 320, M = { l: 54, r: 14, t: 18, b: 36 };
   svg.attr("height", H).selectAll("*").remove();
   const st = hasPol(S.station, "Temp") ? S.station : null;
-  const sensors = `<p class="wx-sensors">Temperature sensors: ${TEMP_STATIONS().join(", ")}.</p>`;
+  const sensors = `<p class="wx-sensors">Available at: ${TEMP_STATIONS().join(", ")}</p>`;
   if (!st) {
-    d3.select("#wx-note").text(`Make one of them the focus station (◎) to see this view.`);
+    d3.select("#wx-note").text(`Make one of the stations listed in the box the focus station (◎) to see this view.`);
     svg.attr("height", 90);
     svg.append("text").attr("x", W / 2).attr("y", 45).attr("text-anchor", "middle").style("fill", "#64748b").attr("font-size", 13)
       .text(`${STATION_LABEL[S.station]} has no temperature sensor.`);
@@ -632,7 +734,7 @@ async function drawWeather() {
   const bx = d => Math.min(nx - 1, Math.floor((x(d.t) - M.l) / (W - M.l - M.r) * nx));
   const by = d => Math.min(ny - 1, Math.max(0, Math.floor((H - M.b - y(Math.min(d.v, top))) / py * ny)));
   for (const d of pts) { const k = bx(d) + "," + by(d); bins.set(k, (bins.get(k) || 0) + 1); }
-  const cmax = d3.max(bins.values()), col = d3.scaleSequentialLog(d3.interpolateGreys).domain([1, Math.max(2, cmax)]);
+  const cmax = d3.max(bins.values()), col = d3.scaleSequentialLog(t => d3.interpolateGreys(0.22 + 0.78 * t)).domain([1, Math.max(2, cmax)]);
   const cw = (W - M.l - M.r) / nx, ch = py / ny;
   const yv = j => y.invert(H - M.b - j * ch);
   svg.append("g").selectAll("rect").data([...bins]).join("rect")
@@ -665,7 +767,7 @@ function pearson(a, b) {
 let busy = Promise.resolve();
 function update() {
   ensureValid(); syncControls(); writeHash();
-  busy = busy.then(() => Promise.all([drawKPIs(), drawTimeline(), drawCalendar(), drawHeat(), drawTypes(), drawProfiles(), drawWeather()])).catch(console.error);
+  busy = busy.then(() => Promise.all([syncCalSwitch(), drawKPIs(), drawTimeline(), drawCalendar(), drawHeat(), drawTypes(), drawProfiles(), drawWeather()])).catch(console.error);
 }
 
 (async function init() {
