@@ -3,13 +3,13 @@
    no browser time-zone or DST shift is applied. */
 "use strict";
 
-const STATION_COLORS = { "beer-sheva": "#1f77b4", arad: "#ff7f0e", kuseife: "#2ca02c", ketura: "#9467bd", "neot-hovav": "#8c564b", ashdod: "#e377c2", ashkelon: "#17becf" };
+const STATION_COLORS = { "beer-sheva": "#2d89fc", arad: "#a60254", kuseife: "#8aa810", ketura: "#3944bd", "neot-hovav": "#b12f09", ashdod: "#fc4088", ashkelon: "#01aca6" };
 const STATION_LABEL = { "beer-sheva": "Be'er Sheva", arad: "Arad", kuseife: "Kuseife", ketura: "Ketura", "neot-hovav": "Neot Hovav", ashdod: "Ashdod", ashkelon: "Ashkelon" };
 const TEMP_STATIONS = () => META.stations.filter(s => s.pollutants.includes("Temp")).map(s => STATION_LABEL[s.id]);
 const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_samples: "too few samples", invalid: "invalid",
   down: "instrument down", missing: "no data", negative: "negative value (removed)", calm: "calm wind" };
 const DAY = 864e5, HOUR = 36e5;
-const SEL = "#2563eb";    // the selected day, in every view (black outlines are kept for days above the standard)
+const SEL = "#c026d3";    // the selected day, in every view (black outlines are kept for days above the standard)
 // fixed geographic order for the station rows and cards: southern coast, Be'er Sheva area, eastern Negev, Arava
 const GEO_ORDER = ["ashdod", "ashkelon", "beer-sheva", "neot-hovav", "kuseife", "arad", "ketura"];
 const geoRank = id => (GEO_ORDER.indexOf(id) + 1 || 99);   // a station that is not in the list goes last
@@ -666,8 +666,8 @@ async function drawTypes() {
   box.append("div").attr("class", "note").style("grid-column", "1/-1").text(`Shared ${isLog ? "log" : "linear"} y-axis 0–${ymax.toFixed(0)} ${unit(S.pol)}; hours on x. Types are ordered from lowest to highest average level; colour gets warmer and darker with the level.`);
 }
 /** Low to high: cool to warm and light to dark at the same time, so a higher group never looks lighter than a lower one. */
-const TYPE_RAMP = ["#b5e3f1", "#7ccdca", "#e8b931", "#ee8427", "#c2410c", "#6d0f2b"];
-const TYPE_PICK = { 1: [5], 2: [0, 5], 3: [0, 3, 5], 4: [0, 1, 3, 5], 5: [0, 1, 2, 3, 5], 6: [0, 1, 2, 3, 4, 5] };
+const TYPE_RAMP = ["#c7e9b4", "#7fcdbb", "#41b6c4", "#1d91c0", "#225ea8", "#0c2c84"];
+const TYPE_PICK = { 1: [5], 2: [0, 5], 3: [0, 3, 5], 4: [0, 2, 4, 5], 5: [0, 1, 3, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
 function typeColors(k) { return TYPE_PICK[k].map(i => TYPE_RAMP[i]); }
 /** Short descriptions from each group's own numbers; refined until every group's tag is different. */
 function typeTags(types) {
