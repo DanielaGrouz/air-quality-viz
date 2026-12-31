@@ -125,7 +125,7 @@ cluster separation, not in the tool. The user chooses pollutant and k; silhouett
 ## Decisions that apply to all views
 
 - Concentration: one sequential hue (light = low, dark = high), clipped at the 98th percentile and shown in the legend.
-- Stations: one fixed categorical colour each, the same in every view (final palette: I Want Hue method, checked for deuteranopia and protanopia). Heatmaps show one station at a time.
+- Stations: one fixed categorical colour each, the same in every view (final palette: based on the I Want Hue method, then Arad and Kuseife adjusted; checked for deuteranopia and protanopia). Heatmaps show one station at a time.
 - Missing, flagged and zero are three different states with three different marks (empty, hollow/marked, normal colour).
 - Times are labelled as UTC+2 (the site's year-round winter time).
 

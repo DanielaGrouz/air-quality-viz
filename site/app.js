@@ -3,7 +3,7 @@
    no browser time-zone or DST shift is applied. */
 "use strict";
 
-const STATION_COLORS = { "beer-sheva": "#2d89fc", arad: "#a60254", kuseife: "#8aa810", ketura: "#3944bd", "neot-hovav": "#b12f09", ashdod: "#fc4088", ashkelon: "#01aca6" };
+const STATION_COLORS = { "beer-sheva": "#2d89fc", arad: "#e06d06", kuseife: "#18795a", ketura: "#3944bd", "neot-hovav": "#b12f09", ashdod: "#fc4088", ashkelon: "#01aca6" };
 const STATION_LABEL = { "beer-sheva": "Be'er Sheva", arad: "Arad", kuseife: "Kuseife", ketura: "Ketura", "neot-hovav": "Neot Hovav", ashdod: "Ashdod", ashkelon: "Ashkelon" };
 const TEMP_STATIONS = () => META.stations.filter(s => s.pollutants.includes("Temp")).map(s => STATION_LABEL[s.id]);
 const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_samples: "too few samples", invalid: "invalid",
@@ -549,6 +549,7 @@ async function drawHeat() {
       const frame = (off, col, w) => sg.append("rect").attr("x", x(d) - off).attr("y", M.t - off).attr("width", cw + 2 * off).attr("height", ph + 2 * off)
         .attr("fill", "none").attr("stroke", col).attr("stroke-width", w);
       frame(bw + halo / 2, "#fff", halo); frame(bw / 2, SEL, bw);
+      if (cw >= 5) frame(-.5, "#fff", 1);   // white line inside the frame too, only where the column is wide enough to keep its content
       dayTag(sg, x(d) + cw / 2, M.t - 10, M.l, M.l + pw);
       d3.select("#heat-legend").append("span").html(`<i class="sw" style="background:#fff;outline:2px solid ${SEL}"></i>selected day`);
     }
