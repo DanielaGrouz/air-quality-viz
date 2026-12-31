@@ -10,8 +10,11 @@ const FLAG_LABEL = { ok: "valid", calibration: "daily calibration hour", low_sam
   down: "instrument down", missing: "no data", negative: "negative value (removed)", calm: "calm wind" };
 const DAY = 864e5, HOUR = 36e5;
 const SEL = "#2563eb";    // the selected day, in every view (black outlines are kept for days above the standard)
-// fixed geographic order for the station cards: southern coast, Be'er Sheva area, eastern Negev, Arava
+// fixed geographic order for the station rows and cards: southern coast, Be'er Sheva area, eastern Negev, Arava
 const GEO_ORDER = ["ashdod", "ashkelon", "beer-sheva", "neot-hovav", "kuseife", "arad", "ketura"];
+const geoRank = id => (GEO_ORDER.indexOf(id) + 1 || 99);   // a station that is not in the list goes last
+const byGeo = (p, q) => geoRank(p) - geoRank(q);
+const TYPE_POLS = ["NO2", "O3", "PM10", "PM2.5"];         // day types are computed for these only
 // short explanations shown on hover (CSS tooltips via data-tip)
 const POL_TIP = {
   NO2: "Nitrogen dioxide — mostly from traffic and fuel burning. Often rises in rush hours and calmer evening air.",
@@ -30,7 +33,7 @@ const TYPE_TIP = {
 const TIP = {
   unit: "Micrograms per cubic meter of air — measures how concentrated the pollutant is.",
   median: "Half the hours fall below the line and half above — less skewed by rare extreme spikes than an average.",
-  log: "Equal steps up multiply the value instead of adding, so both normal days and extreme dust storms stay visible.",
+  log: "Equal steps up multiply the value instead of adding, so both ordinary values and rare extreme spikes stay visible.",
   pearson: "Ranges from -1 (opposite) to +1 (move together). 0 means no straight-line relationship.",
   noPol: "This station does not measure this pollutant.",
   focus: "Make this the focus station (◎) for the Deep Dive panels and the top cards.",
@@ -65,6 +68,7 @@ const hasPol = (id, p) => stationMeta(id).pollutants.includes(p);
 const unit = p => META.units[p] || "";
 const hourlyURL = (st, p) => `data/hourly/${st}_${p}.json`;
 const clusterURL = (st, p) => `data/clusters/${st}_${p}.json`;
+const getClusters = async () => (TYPE_POLS.includes(S.pol) ? getJSON(clusterURL(S.station, S.pol)) : null);
 const T0 = () => Date.parse(META.start + "T00:00:00Z");
 const fullRange = () => [parseISO(META.start), new Date(parseISO(META.end).getTime() + DAY)];
 const curRange = () => S.range || fullRange();
@@ -181,8 +185,7 @@ function buildControls() {
     { label: `Year ${y0 + 1}`, r: [Date.UTC(y0 + 1, 0, 1), +end] },
     { label: `Summer ${y0}`, r: [Date.UTC(y0, 5, 1), Date.UTC(y0, 8, 1)] },
     { label: `Winter ${y0}/${String(y0 + 1).slice(2)}`, r: [Date.UTC(y0, 11, 1), Date.UTC(y0 + 1, 2, 1)] },
-    { label: "Last 30 days", r: [+end - 30 * DAY, +end] },
-    { label: "Last 7 days", r: [+end - 7 * DAY, +end] },
+    { label: `Summer ${y0 + 1}`, r: [Date.UTC(y0 + 1, 5, 1), Date.UTC(y0 + 1, 8, 1)] },
   ];
   d3.select("#presets").selectAll("button").data(PRESETS).join("button").attr("type", "button").text(d => d.label)
     .on("click", (ev, d) => { S.range = d.r ? d.r.map(t => new Date(t)) : null; update(); });
@@ -197,6 +200,7 @@ function ensureValid() {
     S.station = alt;
   }
   S.compare = S.compare.filter(id => stationMeta(id));
+  if (!TYPE_POLS.includes(S.pol)) { S.mode = "conc"; S.type = null; }
   if (!S.compare.includes(S.station)) S.compare.push(S.station);
 }
 function syncControls() {
@@ -216,6 +220,13 @@ function syncControls() {
     `Change it with ◎ in the bar above or by clicking a card in panel 2.`);
   d3.select("#k").property("value", S.k);
   d3.selectAll("#calmode button").classed("on", function () { return this.dataset.mode === S.mode; });
+  // without day types (SO2) the related controls stay visible but disabled
+  const noTypes = !TYPE_POLS.includes(S.pol);
+  d3.select("#calmode button[data-mode=types]").property("disabled", noTypes);
+  d3.select("#typesTip").attr("data-tip", noTypes ? "Day types are computed for NO2, O3, PM10 and PM2.5 only." : null);
+  d3.select("#k").property("disabled", noTypes);
+  d3.selectAll("#p-types .seg.scale button").property("disabled", noTypes);
+  d3.select("#types-howto").style("display", noTypes ? "none" : null);
   d3.selectAll("#heatmode button").classed("on", function () { return this.dataset.heat === S.heat; });
   d3.selectAll(".seg.scale").each(function () { const key = this.dataset.key; d3.select(this).selectAll("button").classed("on", function () { return this.dataset.v === S[key]; }); });
   d3.selectAll(".station-name").text(`· ${STATION_LABEL[S.station]} · ${S.pol}`);
@@ -270,10 +281,17 @@ function concScale(mode, max, range) {
 const LOG_TICKS = [0, 1, 3, 10, 30, 100, 300, 1000, 3000];
 /** Drop tick values that would sit closer than minPx to the previous one (keeps labels readable). */
 function thin(values, scale, minPx = 12) { const out = []; for (const v of values) if (!out.length || Math.abs(scale(v) - scale(out[out.length - 1])) >= minPx) out.push(v); return out; }
+/** Blue "Selected: ..." tag centred on x, kept between lo and hi (same style in panels 1 and 4). */
+function dayTag(g, x, y, lo, hi) {
+  const bg = g.append("rect").attr("rx", 4).attr("fill", SEL), tx = g.append("text").style("fill", "#fff").attr("font-weight", 600).attr("y", y)
+    .style("font-size", "10.5px").text(`Selected: ${d3.utcFormat("%-d %b %Y")(parseISO(S.day))}`);
+  const tw = tx.node().getComputedTextLength(), lx = Math.min(Math.max(x - tw / 2, lo + 5), hi - tw - 5);
+  tx.attr("x", lx); bg.attr("x", lx - 5).attr("y", y - 11).attr("width", tw + 10).attr("height", 15);
+}
 const fmtV = v => (v >= 100 || Number.isInteger(v) ? d3.format(",.0f")(v) : d3.format(".1f")(v));
 async function drawTimeline() {
   const svg = d3.select("#timeline");
-  const W = svg.node().clientWidth, stations = S.compare.filter(id => hasPol(id, S.pol));
+  const W = svg.node().clientWidth, stations = S.compare.filter(id => hasPol(id, S.pol)).sort(byGeo);
   const isLog = S.scTl === "log", thr = META.thresholds[S.pol];
   const rowH = 54, gap = isLog ? 18 : 12, M = { l: 132, r: 14, t: 34, b: 26 };
   const H = M.t + stations.length * (rowH + gap) - gap + M.b;
@@ -327,10 +345,7 @@ async function drawTimeline() {
   if (S.day) {
     const xd = xTime(parseISO(S.day)), sg = svg.append("g").attr("class", "selday");
     sg.append("line").attr("x1", xd).attr("x2", xd).attr("y1", M.t - 3).attr("y2", bottom).attr("stroke", SEL).attr("stroke-width", 1.8);
-    const bg = sg.append("rect").attr("rx", 4).attr("fill", SEL), tx = sg.append("text").style("fill", "#fff").attr("font-weight", 600).attr("y", M.t - 8)
-      .style("font-size", "10.5px").text(`Selected: ${d3.utcFormat("%-d %b %Y")(parseISO(S.day))}`);
-    const tw = tx.node().getComputedTextLength(), lx = Math.min(Math.max(xd - tw / 2, M.l + 5), W - M.r - tw - 5);
-    tx.attr("x", lx); bg.attr("x", lx - 5).attr("y", M.t - 19).attr("width", tw + 10).attr("height", 15);
+    dayTag(sg, xd, M.t - 8, M.l, W - M.r);
   }
   // brush across all rows
   brush = d3.brushX().extent([[M.l, M.t], [W - M.r, bottom]]).on("end", ev => {
@@ -377,7 +392,7 @@ async function drawCalendar() {
   const svg = d3.select("#calendar"), W = svg.node().clientWidth;
   const rows = DAILY.filter(d => d.station_id === S.station && d.pollutant === S.pol);
   const byDay = new Map(rows.map(r => [fmtISO(r.date), r]));
-  const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k], TCOL = kk ? typeColors(kk.types.length) : [];
+  const cl = await getClusters(), kk = cl && cl.k[S.k], TCOL = kk ? typeColors(kk.types.length) : [];
   const years = d3.range(+META.start.slice(0, 4), +META.end.slice(0, 4) + 1);
   const cell = Math.max(8, Math.min(16, Math.floor((W - 80) / 54))), M = { l: 74, t: 18 };
   const yearH = cell * 7 + 26;
@@ -459,9 +474,10 @@ async function drawCalendar() {
 const HEAT_FILL = { calibration: "#deebf7", bad: "#ececec" };
 async function drawHeat() {
   const wrap = document.querySelector("#p-heat .canvaswrap"), W = wrap.clientWidth;
-  const M = { l: 40, r: 78, t: 6, b: 50 }, H = 330;
+  const M = { l: 40, r: 78, t: 28, b: 50 }, H = 352;   // the top margin holds the "Selected" tag
   const canvas = d3.select("#heat"), axes = d3.select("#heat-axes");
   axes.attr("height", H).selectAll("*").remove();
+  d3.select("#heat-legend").html("");
   const h = await getJSON(hourlyURL(S.station, S.pol));
   if (!h) { d3.select("#heat-note").text("no data"); return; }
   const [a, b] = curRange(), byMonth = S.heat !== "day";
@@ -523,10 +539,14 @@ async function drawHeat() {
     const x = d3.scaleUtc().domain([a, b]).range([M.l, M.l + pw]);
     xAxis.call(d3.axisBottom(x).ticks(W / 90).tickFormat(fmtAxis));
     const d = S.day && parseISO(S.day);
-    // a frame around the column, or a single line when the columns are too narrow for a frame
+    // a hollow blue frame just outside the column with a thin white halo around it; thinner in long periods, so it hides less
     if (d && d >= a && d < b) {
-      if (cw >= 6) axes.append("rect").attr("class", "selday").attr("x", x(d)).attr("y", M.t).attr("width", cw).attr("height", ph).attr("fill", "none").attr("stroke", SEL).attr("stroke-width", 2.2);
-      else axes.append("line").attr("class", "selday").attr("x1", x(d) + cw / 2).attr("x2", x(d) + cw / 2).attr("y1", M.t - 4).attr("y2", M.t + ph).attr("stroke", SEL).attr("stroke-width", 2.2);
+      const sg = axes.append("g").attr("class", "selday").style("pointer-events", "none"), bw = nCols > 180 ? 1.3 : 2.2, halo = nCols > 180 ? 1.2 : 1.8;
+      const frame = (off, col, w) => sg.append("rect").attr("x", x(d) - off).attr("y", M.t - off).attr("width", cw + 2 * off).attr("height", ph + 2 * off)
+        .attr("fill", "none").attr("stroke", col).attr("stroke-width", w);
+      frame(bw + halo / 2, "#fff", halo); frame(bw / 2, SEL, bw);
+      dayTag(sg, x(d) + cw / 2, M.t - 10, M.l, M.l + pw);
+      d3.select("#heat-legend").append("span").html(`<i class="sw" style="background:#fff;outline:2px solid ${SEL}"></i>selected day`);
     }
   }
   axes.append("g").attr("class", "axis").attr("transform", `translate(${M.l},0)`).call(d3.axisLeft(yh).tickValues([0, 6, 12, 18]).tickFormat(d => String(d).padStart(2, "0") + ":00"));
@@ -536,7 +556,10 @@ async function drawHeat() {
   d3.range(0, lw, 2).forEach(px => lg.append("rect").attr("x", px).attr("y", -6).attr("width", 2.5).attr("height", 6).attr("fill", color(px / lw * hi)));
   lg.append("text").attr("x", lw + 12).attr("y", 0).style("fill", "#6b6b70").text(`light = 0, dark = ${hi.toFixed(0)}+ ${unit(S.pol)} (${scaleNote})`);
   const key = `Light blue = calibration hour${S.showCal ? " (values shown)" : ""}, grey = invalid / down, white = no data.`;
-  d3.select("#heat-note").text(byMonth ? `One column per month, one row per hour; colour = median of that hour in that month (${okShare}% of hours valid). ${key}`
+  // by month most gaps disappear inside the median, so only the colours that really appear are explained
+  const seen = f => cells.some(c => c.some(q => q && q.fill === f)), blank = cells.some(c => c.some(q => !q || !q.fill));
+  const mKey = [seen(HEAT_FILL.calibration) && "light blue = calibration hour", seen(HEAT_FILL.bad) && "grey = no valid hours", blank && "white = no data"].filter(Boolean).join(", ");
+  d3.select("#heat-note").text(byMonth ? `One column per month, one row per hour; colour = median of that hour in that month (${okShare}% of hours valid).${mKey ? ` ${mKey[0].toUpperCase()}${mKey.slice(1)}.` : ""}`
     : `One column per day, one row per hour (${nCols} days, ${okShare}% valid). ${key}`);
   d3.select("#heat-howto").text(byMonth ? "Hover a cell for the median and the number of valid hours · switch to By day to see and select single days."
     : "Hover a cell for the hourly value and its status (valid / invalid); its hour row and day column light up · click a column to select that day.");
@@ -575,7 +598,7 @@ function monthHourCells(rows) {
 // ---------------------------------------------------------------- 5. day types
 async function drawTypes() {
   const box = d3.select("#types"); box.selectAll("*").remove();
-  const cl = await getJSON(clusterURL(S.station, S.pol)), kk = cl && cl.k[S.k];
+  const cl = await getClusters(), kk = cl && cl.k[S.k];
   if (!kk) { box.style("grid-template-columns", null); box.style("--k", 1); box.append("div").attr("class", "empty").text("Day types are computed for NO2, O3, PM10 and PM2.5 only."); d3.select("#types-note").text(""); return; }
   d3.select("#types-note").text(`k-means splits the ${cl.n_days} days with ≥ 20 valid hours into ${S.k} day types by their 24-hour profile (whole record). Silhouette ${kk.silhouette.toFixed(2)} (1 = clear groups, 0 = overlapping). Fri/Sat would be 29% of a type if spread evenly.`);
   box.style("--k", kk.types.length);
@@ -616,9 +639,19 @@ async function drawTypes() {
     card.append("p").text(`${t.n} days · Fri/Sat ${(100 * t.fri_sat).toFixed(0)}% · mostly ${monthsTxt(t.months)}`);
     card.append("p").text(`${tags[i].flat ? "no clear peak" : `peak ${hh00(t.median.indexOf(d3.max(t.median)))}`} · median ${d3.median(t.median).toFixed(0)} ${unit(S.pol)}`);
   });
-  // tags take one to three lines: give all of them the height of the tallest, so the plots line up
-  const tagRows = box.selectAll(".tagrow"), tagH = d3.max(tagRows.nodes(), n => n.offsetHeight);
-  tagRows.style("min-height", tagH + "px");
+  // tags have room for two lines (CSS); if one needs more, all of them get its height, so the plots line up
+  const tagBoxes = box.selectAll(".ttag"), tagH = Math.ceil(d3.max(tagBoxes.nodes(), n => n.getBoundingClientRect().height));
+  tagBoxes.style("height", tagH + "px");
+  if (S.type != null && kk.types[S.type]) {
+    const row = box.append("div").attr("class", "note selnote").style("grid-column", "1/-1");
+    row.append("span").text(`Type ${S.type + 1} selected (${kk.types[S.type].n} days)`);
+    row.append("button").attr("type", "button").attr("class", "clear").attr("id", "toCalendar").text("Highlighted in Calendar ↑").on("click", () => {
+      if (S.mode !== "types") { S.mode = "types"; update(); }
+      const bar = document.querySelector(".selector"), stuck = getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0;
+      scrollTo({ top: document.querySelector("#p-calendar").getBoundingClientRect().top + scrollY - stuck - 12,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+  }
   if (S.day) {
     const over = dayProfile && d3.max(dayProfile) > ymax;
     const row = box.append("div").attr("class", "note selnote").style("grid-column", "1/-1");
@@ -667,8 +700,7 @@ function typeTags(types) {
 // ---------------------------------------------------------------- 2. profiles (small multiples)
 async function drawProfiles() {
   const box = d3.select("#profiles"); box.selectAll("*").remove();
-  const geo = id => (GEO_ORDER.indexOf(id) + 1 || 99);   // a station that is not in the list goes last
-  const stations = S.compare.filter(id => hasPol(id, S.pol)).sort((p, q) => geo(p) - geo(q));
+  const stations = S.compare.filter(id => hasPol(id, S.pol)).sort(byGeo);
   if (!stations.length) { box.append("div").attr("class", "empty").text("Select at least one station in the bar above."); return; }
   const [a, b] = curRange();
   const stats = [];
@@ -775,5 +807,7 @@ function update() {
   DAILY = await d3.csv("data/daily.csv", d => ({ station_id: d.station_id, pollutant: d.pollutant, date: parseISO(d.date),
     mean: d.mean === "" ? null : +d.mean, max: d.max === "" ? null : +d.max, n_hours: +d.n_hours }));
   readHash(); buildControls(); initTips(); update();
-  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(update, 200); });
+  let t; const redraw = () => { clearTimeout(t); t = setTimeout(update, 200); };
+  addEventListener("resize", redraw);
+  document.fonts?.addEventListener("loadingdone", redraw);   // text sizes change when the web font arrives
 })();

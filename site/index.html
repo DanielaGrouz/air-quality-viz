@@ -16,7 +16,7 @@
       <div>
         <p class="kicker">Southern Israel: Negev, Arava and the southern coast · 7 monitoring stations · Jan 2025 – Dec 2026</p>
         <h1>When is the air worst, and why?</h1>
-        <p class="lede">Hourly air-pollution measurements from the national monitoring network. Choose a pollutant, stations and period to compare stations or explore one focus station.</p>
+        <p class="lede">Hourly air-pollution measurements from the <a href="https://air.sviva.gov.il/" target="_blank" rel="noopener">national monitoring network</a>. Choose a pollutant, stations and period to compare stations or explore one focus station.</p>
       </div>
       <div class="hero-actions">
         <button id="copy" class="btn light" type="button" data-tip="Copy a link that reopens exactly this view: pollutant, stations, focus station, period, and the selected day and day type.">Copy link to this view</button>
@@ -82,7 +82,7 @@
       <span class="badge">3</span>
       <div><h2>Which days stood out? <span class="station-name"></span></h2><p class="q" id="cal-note"></p>
         <p class="howto">Hover a day for its values · click a day to highlight it in every view (click again to clear).</p></div>
-      <div class="seg" id="calmode"><button data-mode="conc" class="on">Concentration</button><button data-mode="types">Day type</button></div>
+      <div class="seg" id="calmode"><button data-mode="conc" class="on">Concentration</button><span id="typesTip"><button data-mode="types">Day type</button></span></div>
     </div>
     <svg id="calendar"></svg>
     <div id="cal-legend" class="legend-row"></div>
@@ -96,13 +96,14 @@
       <div class="seg" id="heatmode" role="radiogroup" aria-label="Columns"><button data-heat="month" class="on" type="button">By month</button><button data-heat="day" type="button">By day</button></div>
     </div>
     <div class="canvaswrap"><canvas id="heat"></canvas><svg id="heat-axes"></svg></div>
+    <div id="heat-legend" class="legend-row"></div>
   </section>
 
   <section class="panel wide" id="p-types">
     <div class="phead">
       <span class="badge">5</span>
       <div><h2>What kinds of days are there? <span class="station-name"></span></h2><p class="q" id="types-note"></p>
-        <p class="howto">Click a type to find its days in the calendar (click again to clear) · change the number of types in the menu.</p></div>
+        <p class="howto" id="types-howto">Click a type to find its days in the calendar (click again to clear) · change k in Groups (k).</p></div>
       <div class="ctrls">
         <label class="k">Groups (k) <span class="info" data-tip="The number of groups (day types) the k-means algorithm splits the days into. It does not filter the data." tabindex="0">ⓘ</span>
           <select id="k"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
@@ -138,7 +139,7 @@
 
 <footer class="wrap">
   <p>Course project, Visualization (237.1.4962), Ben-Gurion University. Data: national air-monitoring network, Israel Ministry of
-  Environmental Protection (air.sviva.gov.il), not fully validated. Times are UTC+2 all year. Daily means need 18 valid hours.</p>
+  Environmental Protection (<a href="https://air.sviva.gov.il/" target="_blank" rel="noopener">air.sviva.gov.il</a>), not fully validated. Times are UTC+2 all year. Daily means need 18 valid hours.</p>
 </footer>
 
 <div id="tooltip" role="tooltip"></div>
